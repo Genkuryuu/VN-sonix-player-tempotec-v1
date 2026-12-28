@@ -25,6 +25,7 @@
 #include "src/gui/settings/bootpicpage.h"
 #include "src/gui/settings/glassbgpage.h"
 #include "src/gui/shell/glassbg.h"
+#include "src/gui/shell/homescreen.h"
 #include "src/gui/settings/iconsetpage.h"
 #include "src/gui/settings/themefilepage.h"
 #include "src/system/core/config.h"
@@ -60,6 +61,7 @@ static lv_obj_t *borders_card, *borders_toggle, *borders_note;
 // Liquid Glass only: the background picture row, its dim slider and the note
 // under it. Hidden on every other theme (appearance_preview_refresh).
 static lv_obj_t *glass_bg_card, *glass_bg_value;
+static lv_obj_t *glass_crop_card, *glass_crop_value;
 static lv_obj_t *glass_dim_card, *glass_dim_value, *glass_dim_slider;
 static lv_obj_t *glass_dim_note;
 static lv_obj_t *glass_artwork_card, *glass_artwork_toggle, *glass_artwork_note;
@@ -975,6 +977,21 @@ static void glass_bg_show(void) {
 		lv_obj_set_width(glass_bg_value, w * 55 / 100);
 		lv_obj_align(glass_bg_value, LV_ALIGN_RIGHT_MID, 0, 0);
 	}
+	if (glass_crop_value) {
+		int fit = GLASSBG_FIT_COVER, zoom = 100;
+		glassbg_get_crop(&fit, &zoom, NULL, NULL);
+		char buf[64];
+		snprintf(buf, sizeof(buf), "%s \xC2\xB7 %d%%", tr(fit == GLASSBG_FIT_COVER ? "homescreen_fit_cover" : "homescreen_fit_contain"), zoom);
+		lv_label_set_text(glass_crop_value, buf);
+	}
+}
+
+static void glass_crop_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	glassbgpage_open_crop(appearance_screen);
 }
 
 static void glass_dim_show(void) {
@@ -1094,8 +1111,12 @@ static void appearance_preview_refresh(void) {
 
 	// The background picture and its dim are Liquid Glass alone: the other
 	// themes paint opaque pages with no wallpaper behind them.
+	bool show_wp = glass || homescreen_enabled();
 	if (glass_bg_card) {
-		lv_obj_set_hidden(glass_bg_card, !glass);
+		lv_obj_set_hidden(glass_bg_card, !show_wp);
+	}
+	if (glass_crop_card) {
+		lv_obj_set_hidden(glass_crop_card, !show_wp);
 	}
 	if (glass_dim_card) {
 		lv_obj_set_hidden(glass_dim_card, !glass);
@@ -1424,6 +1445,8 @@ void appearance_init(gui_config_t *cfg) {
 	// own row rather than a pill: the name is a file name from the card.
 	glass_bg_card = settingsrow_add(container, "appearance_glass_background", &glass_bg_value,
 									switch_screen_cb, glassbgpage_screen);
+	glass_crop_card = settingsrow_add(container, "homescreen_crop_resize", &glass_crop_value,
+									  glass_crop_cb, NULL);
 
 	// How dark that background sits behind the glass -- darker to the right,
 	// lighter to the left, the whole interface following the one knob.
