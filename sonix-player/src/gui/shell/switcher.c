@@ -237,6 +237,20 @@ void switch_screen_return_to(lv_obj_t *target_screen) {
 // navigation, dropped by anything that makes it stale.
 static lv_obj_t *player_return_screen;
 
+static lv_obj_t *registered_home_screen;
+static lv_obj_t *registered_crop_screen;
+static bool (*registered_home_enabled)(void);
+
+void switcher_register_home_screen(lv_obj_t *home, lv_obj_t *crop, bool (*enabled_cb)(void)) {
+	registered_home_screen = home;
+	registered_crop_screen = crop;
+	registered_home_enabled = enabled_cb;
+}
+
+static bool home_screen_active_enabled(void) {
+	return registered_home_screen && registered_home_enabled && registered_home_enabled();
+}
+
 void switcher_set_player_return(lv_obj_t *screen) { player_return_screen = screen; }
 
 static bool back_goes_to_player(void) {
@@ -337,6 +351,8 @@ static void back_underlay_build(void) {
 		// the offscreen render.
 		target = player_screen;
 		going_to_player = true;
+	} else if (lv_screen_active() == main_menu_screen && home_screen_active_enabled()) {
+		target = registered_home_screen;
 	} else if (screen_history_len > 0) {
 		target = screen_history[screen_history_len - 1];
 	} else {
@@ -363,7 +379,7 @@ static void back_underlay_build(void) {
 	// drag lands on it -- every page except the main menu has one. The global
 	// floating button is busy riding the page being dragged, so the underlay
 	// carries a plain copy at the same spot.
-	if (target != main_menu_screen) {
+	if (target != main_menu_screen && target != registered_home_screen && target != registered_crop_screen) {
 		lv_obj_t *chevron = lv_image_create(back_underlay);
 		lv_image_set_src(chevron, &icon_chevron_left);
 		// The same two placements as place_back_btn(): the player's own offset
@@ -434,7 +450,8 @@ static void home_swipe_cb(lv_event_t *e) {
 	lv_indev_t *indev = lv_indev_active();
 	if (!indev) return;
 	if (code == LV_EVENT_PRESSED) {
-		if (lv_screen_active() == main_menu_screen || player_sheet_is_open() || back_anim_running) {
+		if (lv_screen_active() == main_menu_screen || lv_screen_active() == registered_home_screen ||
+			lv_screen_active() == registered_crop_screen || player_sheet_is_open() || back_anim_running) {
 			home_swiping = false;
 			return;
 		}
@@ -491,7 +508,9 @@ static void back_drag_cb(lv_event_t *e) {
 			return; // the sheet has its own horizontal gestures
 		}
 		lv_obj_t *screen = lv_screen_active();
-		if (screen == main_menu_screen || screen == libraryscan_screen || screen == audiobookscan_screen) {
+		if (screen == registered_home_screen || screen == registered_crop_screen ||
+			(screen == main_menu_screen && !home_screen_active_enabled()) ||
+			screen == libraryscan_screen || screen == audiobookscan_screen) {
 			return; // nowhere to go back to / scans exit through their buttons
 		}
 		lv_indev_get_point(indev, &back_drag_start);
@@ -610,8 +629,8 @@ void switch_screen(lv_obj_t *target_screen) {
 
 	lv_obj_t *current = lv_screen_active();
 
-	if (target_screen == main_menu_screen) {
-		screen_history_len = 0; // the menu is the root; nothing above it
+	if (target_screen == main_menu_screen || (registered_home_screen && target_screen == registered_home_screen)) {
+		screen_history_len = 0; // root pages; nothing above them
 		player_return_screen = NULL;
 	} else if (current && current != target_screen) {
 		// Returning to the page just arrived from is a step back, not a step
@@ -644,7 +663,8 @@ static lv_obj_t *chevron_hidden_on;
 // back to, the scan pages exit through their own buttons, and a page showing
 // a dialog with a close button already has its way out.
 static bool page_has_no_chevron(lv_obj_t *screen) {
-	return screen == main_menu_screen || screen == libraryscan_screen || screen == audiobookscan_screen ||
+	return screen == main_menu_screen || screen == registered_home_screen || screen == registered_crop_screen ||
+		   screen == libraryscan_screen || screen == audiobookscan_screen ||
 		   (screen && screen == chevron_hidden_on);
 }
 
@@ -804,6 +824,11 @@ void back_btn_cb(lv_event_t *e) {
 		lv_obj_t *previous = history_pop();
 		load_screen(previous ? previous : main_menu_screen);
 		player_sheet_open(false);
+		return;
+	}
+
+	if (lv_screen_active() == main_menu_screen && home_screen_active_enabled()) {
+		load_screen(registered_home_screen);
 		return;
 	}
 

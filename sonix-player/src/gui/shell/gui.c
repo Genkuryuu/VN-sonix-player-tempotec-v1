@@ -47,6 +47,7 @@
 #include "src/gui/games/game2048.h"
 #include "src/gui/games/snake.h"
 #include "src/gui/gearboy/gearboyplay.h"
+#include "src/gui/shell/homescreen.h"
 #include "src/gui/shell/main_menu.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/stats.h"
@@ -700,6 +701,7 @@ void gui_init(gui_config_t *cfg) {
 	// first. Here the read happens while the boot frame still covers the
 	// panel, so the picture is on the glass from the first frame.
 	glassbg_set_root(cfg->sd_root_path);
+	homescreen_set_root(cfg->sd_root_path);
 	glassbg_init();
 	glass_init();
 
@@ -710,6 +712,10 @@ void gui_init(gui_config_t *cfg) {
 	lv_obj_set_scrollable(lv_layer_top(), false);
 	lv_obj_set_scrollbar_mode(lv_layer_top(), LV_SCROLLBAR_MODE_OFF);
 
+	homescreen_screen = lv_obj_create(NULL);
+	homescreen_settings_screen = lv_obj_create(NULL);
+	homescreen_wp_screen = lv_obj_create(NULL);
+	homescreen_crop_screen = lv_obj_create(NULL);
 	main_menu_screen = lv_obj_create(NULL);
 	music_screen = lv_obj_create(NULL);
 	player_screen = lv_obj_create(lv_layer_top()); // a sheet, not a page: see player.h
@@ -886,6 +892,7 @@ void gui_init(gui_config_t *cfg) {
 	ccsettings_init(cfg);
 	kblayoutpage_init(cfg); // the keyboard-language row on the same page
 	plugins_init(cfg); // before settings: its row opens this page
+	homescreen_init(cfg); // before settings: dedicated Home screen settings row
 	settings_init(cfg);
 	devoptions_init(cfg);
 	processespage_init(cfg); // the processes page the devoptions entry opens
@@ -947,6 +954,7 @@ void gui_init(gui_config_t *cfg) {
 	// menu.
 	lv_obj_t *const back_swipe_screens[] = {
 		main_menu_screen, music_screen,			browser_screen,	  settings_screen,
+		homescreen_settings_screen, homescreen_wp_screen,
 		devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, powersoundfilepage_screen, appearance_screen,
 		bootpicpage_screen, glassbgpage_screen, language_screen,
 		medialist_screen,  medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen,
@@ -1076,7 +1084,7 @@ void gui_init(gui_config_t *cfg) {
 		config_save();
 	}
 
-	switch_screen(main_menu_screen);
+	switch_screen(homescreen_enabled() ? homescreen_screen : main_menu_screen);
 	if (start_first_wifi_setup) {
 		wifisettings_start_first_boot();
 	}

@@ -136,4 +136,9 @@ void back_gesture_blocked(bool blocked);
 // screen_history_reset(); pass NULL to clear by hand.
 void switcher_set_player_return(lv_obj_t *screen);
 
+// Registers the optional phone-style Home screen and its full-screen Crop
+// editor so switcher lets swipe-right on the main menu return to Home, hides
+// the floating chevron on both, and stays decoupled for unit tests.
+void switcher_register_home_screen(lv_obj_t *home, lv_obj_t *crop, bool (*enabled_cb)(void));
+
 #endif
