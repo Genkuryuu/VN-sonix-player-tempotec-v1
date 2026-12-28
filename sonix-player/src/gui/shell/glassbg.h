@@ -6,20 +6,19 @@
 
 #include "lvgl/lvgl.h"
 
-// The Liquid Glass background: the supplied abstract-glass art by default, or
-// a picture of the user's own from a folder named "Wallpaper" in the root of
-// the card (beside Bootlogo and Screensaver). The chosen picture is decoded,
-// fitted to the panel and kept in memory as the wallpaper every glass surface
-// shows -- the bottom layer under the menus, the control centre and the
-// top-layer pages alike. A dim control darkens or lightens it everywhere at
-// once. Only Liquid Glass uses any of this; every other theme is opaque.
-//
-// The choice is a file NAME in the folder, kept in the settings, so it follows
-// the card: a card swapped while the player runs is read again, and a picture
-// that has since been removed falls back to the supplied art rather than
-// leaving the glass bare.
+// The unified wallpaper background shared by Liquid Glass and the Home screen:
+// the supplied abstract-glass art by default, or any JPEG/PNG chosen from the
+// microSD card with optional interactive Crop & Resize (fit, zoom, pan).
+// When Blurred Artwork mode is enabled and music with cover art is playing,
+// the blurred album cover temporarily takes priority and reverts cleanly to
+// the chosen wallpaper once playback pauses or stops.
 
 #define GLASSBG_NAME_MAX 255
+#define GLASSBG_PATH_MAX 512
+
+// Crop & Resize fit modes.
+#define GLASSBG_FIT_COVER 0
+#define GLASSBG_FIT_CONTAIN 1
 
 // The dim range, as a percentage of black laid over the picture. 0 is the
 // picture at full strength (lightest); the default sits dark enough for white
@@ -27,32 +26,27 @@
 #define GLASSBG_DIM_DEFAULT 70
 #define GLASSBG_DIM_MAX 90
 
-// Read the saved choice and dim. Call once at startup, before glass_init().
+// Read the saved choice, crop settings, dim and blurred-artwork flag.
+// Call once at startup, before glass_init().
 void glassbg_init(void);
 
 // Where the card is mounted. Called at startup and again when a card is
-// attached; passing NULL or "" leaves the folder unreachable. At startup call
-// it before glass_init(), so the chosen picture is read while the boot frame
-// still covers the panel -- handed over later, the supplied art shows for a
-// moment first. Safe to call off the interface thread: it only caches the
-// directory and asks the UI thread to read the chosen picture again.
+// attached; passing NULL or "" leaves the card unreachable. Safe to call off
+// the interface thread: caches the root and queues a reload on the UI thread.
 void glassbg_set_root(const char *card_root);
 
-// The wallpaper every glass surface should draw: the blurred artwork of the
-// playing track when that option is on and a blur is on hand, else the custom
-// picture when one is loaded, else the supplied art. Never NULL.
+// The active card root, or "" when no card is mounted.
+const char *glassbg_card_root(void);
+
+// The active background every glass surface and the Home screen should draw:
+// the blurred artwork of the playing track when that option is on and music is
+// playing, else the user's custom/cropped wallpaper when loaded, else the
+// supplied art. Never NULL.
 const lv_image_dsc_t *glassbg_source(void);
 
-// Optional override provider (used by homescreen.c so a cropped Home screen
-// wallpaper shines through Liquid Glass menus and settings seamlessly).
-void glassbg_set_override_cb(const lv_image_dsc_t *(*cb)(void));
-
-// The blurred-artwork background: instead of the wallpaper, the menus and
-// lists sit on the current album's cover, blurred to the panel and darkened by
-// the same dim control. Off by default, remembered in the config. Liquid Glass
-// only. The player builds the blur off the interface thread and hands it over
-// with glassbg_install_artwork(); with no track or no cover the wallpaper shows
-// through until one arrives.
+// The blurred-artwork background: instead of the wallpaper, the menus, lists
+// and Home screen sit on the current album's cover, blurred to the panel and
+// darkened by the same dim control (under Liquid Glass). Off by default.
 bool glassbg_artwork_enabled(void);
 void glassbg_set_artwork(bool on);
 
@@ -73,35 +67,59 @@ int glassbg_dim_percent(void);
 // Interface thread.
 void glassbg_set_dim(int percent);
 
-// The same without saving: the live preview while the slider is dragged. The
-// flash write waits for the finger to lift (glassbg_set_dim). Interface thread.
+// The same without saving: the live preview while the slider is dragged.
 void glassbg_preview_dim(int percent);
 
-// The chosen picture's file name, or "" when the supplied art is in use.
+// The chosen picture's display basename (e.g. "IMG_6627.JPG"), or "" when the
+// supplied art is in use.
 const char *glassbg_current_name(void);
 
-// The folder itself, or "" when there is no card. Shown on the picker page.
+// The chosen picture's relative path from the card root (e.g.
+// "Screenshots/IMG_6627.JPG"), or "" when the supplied art is in use.
+const char *glassbg_current_path(void);
+
+// Read the saved Crop & Resize parameters (any output pointer may be NULL).
+void glassbg_get_crop(int *fit, int *zoom, int *pan_x, int *pan_y);
+
+// The legacy Wallpaper folder path, or "" when there is no card.
 const char *glassbg_dir(void);
 
-// The pictures in the folder, as file names, alphabetical and without their
-// path, up to `max` of them. Returns how many were found.
+// The pictures in the Wallpaper folder, as file names, alphabetical.
 int glassbg_list(char names[][GLASSBG_NAME_MAX + 1], int max);
 
-// Decode one picture to a panel-sized RGB565 buffer (w*h*2 bytes, malloc'd,
-// caller frees). NULL when the file cannot be read or decoded. Touches no LVGL
-// state, so it is safe to run off the interface thread.
+// Decode a JPEG/PNG file into an RGB888 buffer sized comfortably for up to 3x
+// crop zoom on the panel. Caller frees. Safe off the interface thread.
+uint8_t *glassbg_decode_rgb(const char *full_path, int panel_w, int panel_h, int *out_w, int *out_h);
+
+// Convert the built-in RGB565 glass_wallpaper_dsc into RGB888 so the default
+// wallpaper can be cropped/zoomed identically to any SD card photo.
+uint8_t *glassbg_default_to_rgb(int *out_w, int *out_h);
+
+// Render `src` (RGB888) into `dst` (RGB565) with fit (cover/contain), zoom
+// (100..300) and pan (-100..100). `bilinear == false` for fast live dragging,
+// `bilinear == true` for smooth final output.
+void glassbg_render_rgb565(const uint8_t *src, int sw, int sh, uint8_t *dst, int dw, int dh,
+						   int fit_mode, int zoom, int pan_x, int pan_y, bool bilinear);
+
+// Decode one picture to a panel-sized RGB565 buffer (cover crop, centred).
 uint8_t *glassbg_decode_file(const char *path, int panel_w, int panel_h);
 
-// Make a decoded buffer the wallpaper: takes ownership of `px`, saves `name`
-// as the choice and repaints. Interface thread. A NULL `px` is ignored.
+// Make a decoded buffer the wallpaper (legacy cover crop): takes ownership of
+// `px`, saves `name` and repaints. Interface thread.
 void glassbg_install(uint8_t *px, int panel_w, int panel_h, const char *name);
 
-// Back to the supplied art: forget the choice, free the picture, repaint.
+// Make a cropped buffer (or NULL to use the unmodified built-in art) the
+// wallpaper: takes ownership of `px`, saves path + crop settings and repaints.
 // Interface thread.
+void glassbg_install_cropped(uint8_t *px, int panel_w, int panel_h, const char *rel_path,
+							 int fit_mode, int zoom, int pan_x, int pan_y);
+
+// Back to the supplied art: forget the choice and crop, free the picture,
+// repaint. Interface thread.
 void glassbg_reset(void);
 
 // Read the chosen picture if one is pending (startup, or a card change).
-// Called from the glass theme refresh on the interface thread.
+// Interface thread.
 void glassbg_sync(void);
 
 #endif /* GLASSBG_H */

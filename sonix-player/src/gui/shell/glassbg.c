@@ -23,8 +23,12 @@
 #define PLANES_BUDGET_BYTES (12u * 1024u * 1024u)
 
 static char card_root[512];
-static char wallpaper_name[GLASSBG_NAME_MAX + 1];
+static char wallpaper_path[GLASSBG_PATH_MAX];
 static int dim_percent = GLASSBG_DIM_DEFAULT;
+static int crop_fit = GLASSBG_FIT_COVER;
+static int crop_zoom = 100;
+static int crop_pan_x = 0;
+static int crop_pan_y = 0;
 
 static uint8_t *custom_px;
 static lv_image_dsc_t custom_dsc;
@@ -32,27 +36,22 @@ static bool custom_active;
 static bool pending;
 
 // The blurred-artwork background: the playing track's cover, blurred to the
-// panel by the player and handed over here. It outranks the wallpaper while it
-// is on hand; with none, the wallpaper (custom or supplied) shows instead.
+// panel by the player and handed over here. It outranks the wallpaper while
+// music is actively playing; paused/stopped or disabled, the wallpaper returns.
 static bool artwork_mode;
 static uint8_t *artwork_px;
 static lv_image_dsc_t artwork_dsc;
 static bool artwork_active;
-static const lv_image_dsc_t *(*override_cb)(void);
 
-void glassbg_set_override_cb(const lv_image_dsc_t *(*cb)(void)) {
-	override_cb = cb;
+static int clamp_int(int v, int lo, int hi) {
+	if (v < lo) return lo;
+	if (v > hi) return hi;
+	return v;
 }
 
 const lv_image_dsc_t *glassbg_source(void) {
 	if (artwork_active) {
 		return &artwork_dsc;
-	}
-	if (override_cb) {
-		const lv_image_dsc_t *ov = override_cb();
-		if (ov) {
-			return ov;
-		}
 	}
 	return custom_active ? &custom_dsc : &glass_wallpaper_dsc;
 }
@@ -116,8 +115,27 @@ int glassbg_dim_percent(void) {
 	return dim_percent;
 }
 
+const char *glassbg_card_root(void) {
+	return card_root;
+}
+
+const char *glassbg_current_path(void) {
+	return wallpaper_path;
+}
+
 const char *glassbg_current_name(void) {
-	return wallpaper_name;
+	if (!wallpaper_path[0]) {
+		return "";
+	}
+	const char *slash = strrchr(wallpaper_path, '/');
+	return slash ? slash + 1 : wallpaper_path;
+}
+
+void glassbg_get_crop(int *fit, int *zoom, int *pan_x, int *pan_y) {
+	if (fit) *fit = crop_fit;
+	if (zoom) *zoom = crop_zoom;
+	if (pan_x) *pan_x = crop_pan_x;
+	if (pan_y) *pan_y = crop_pan_y;
 }
 
 const char *glassbg_dir(void) {
@@ -131,12 +149,12 @@ const char *glassbg_dir(void) {
 }
 
 // ---------------------------------------------------------------------------
-// The folder
+// The folder (legacy Wallpaper/ helper)
 // ---------------------------------------------------------------------------
 
 static bool picture_name(const char *name) {
 	if (!name || name[0] == '.') {
-		return false; // a dot file is never a picture somebody put there
+		return false;
 	}
 	const char *dot = strrchr(name, '.');
 	if (!dot) {
@@ -165,7 +183,6 @@ int glassbg_list(char names[][GLASSBG_NAME_MAX + 1], int max) {
 		count++;
 	}
 	closedir(d);
-	// Alphabetical, so the list is the same order every visit.
 	for (int i = 1; i < count; i++) {
 		char key[GLASSBG_NAME_MAX + 1];
 		snprintf(key, sizeof(key), "%s", names[i]);
@@ -180,7 +197,7 @@ int glassbg_list(char names[][GLASSBG_NAME_MAX + 1], int max) {
 }
 
 // ---------------------------------------------------------------------------
-// The decode (no LVGL state; safe off the interface thread)
+// Decode & Crop/Resize renderer (no LVGL state; safe off the interface thread)
 // ---------------------------------------------------------------------------
 
 static uint8_t *read_whole(const char *path, size_t *out_size) {
@@ -212,111 +229,144 @@ static uint8_t *read_whole(const char *path, size_t *out_size) {
 	return data;
 }
 
-// Decoded small: never at more resolution than the panel can use. The same
-// reduction the boot picture takes (see bootpic.c).
-static uint8_t *decode_small(const uint8_t *data, size_t size, int panel_w, int panel_h, int *out_w,
-							 int *out_h) {
-	int shortest = panel_w < panel_h ? panel_w : panel_h;
-	int longest = panel_w > panel_h ? panel_w : panel_h;
-	if (size >= 2 && data[0] == 0xFF && data[1] == 0xD8) {
-		uint8_t *rgb = jpeg_scaled_decode(data, size, shortest / 2, out_w, out_h, NULL, NULL);
-		if (rgb) {
-			return rgb;
-		}
-		return jpeg_planes_decode(data, size, longest * 2, PLANES_BUDGET_BYTES, out_w, out_h, NULL);
-	}
-	if (size >= 8 && data[0] == 0x89 && data[1] == 'P') {
-		return png_scaled_decode(data, size, shortest, out_w, out_h);
-	}
-	return NULL;
-}
-
-// The rectangle of the source that covers the panel, centred, the rest cropped.
-static void crop_rect(int sw, int sh, int dw, int dh, int *x0, int *y0, int *cw, int *ch) {
-	if ((int64_t)sw * dh >= (int64_t)sh * dw) {
-		*cw = (int)((int64_t)sh * dw / dh);
-		*ch = sh;
-	} else {
-		*cw = sw;
-		*ch = (int)((int64_t)sw * dh / dw);
-	}
-	*cw = *cw < 1 ? 1 : *cw;
-	*ch = *ch < 1 ? 1 : *ch;
-	*x0 = (sw - *cw) / 2;
-	*y0 = (sh - *ch) / 2;
-}
-
-// A box filter straight into RGB565: every destination pixel the mean of the
-// source pixels it stands for, packed the way the panel scans it out. Works
-// whether the crop is reduced or enlarged (see bootpic.c's resample_rgb).
-static uint8_t *resample_rgb565(const uint8_t *src, int sw, int x0, int y0, int cw, int ch, int dw,
-								int dh) {
-	uint8_t *dst = malloc((size_t)dw * (size_t)dh * 2);
-	if (!dst) {
-		return NULL;
-	}
-	uint16_t *out = (uint16_t *)dst;
-	for (int dy = 0; dy < dh; dy++) {
-		int ys = dy * ch / dh;
-		int ye = (dy + 1) * ch / dh;
-		if (ye <= ys) {
-			ye = ys + 1;
-		}
-		if (ye > ch) {
-			ye = ch;
-		}
-		if (ys >= ch) {
-			ys = ch - 1;
-		}
-		for (int dx = 0; dx < dw; dx++) {
-			int xs = dx * cw / dw;
-			int xe = (dx + 1) * cw / dw;
-			if (xe <= xs) {
-				xe = xs + 1;
-			}
-			if (xe > cw) {
-				xe = cw;
-			}
-			if (xs >= cw) {
-				xs = cw - 1;
-			}
-			uint32_t sum[3] = {0, 0, 0};
-			uint32_t n = 0;
-			for (int y = ys; y < ye; y++) {
-				const uint8_t *line = src + ((size_t)(y0 + y) * sw + x0 + xs) * 3;
-				for (int x = 0; x < xe - xs; x++) {
-					sum[0] += line[x * 3];
-					sum[1] += line[x * 3 + 1];
-					sum[2] += line[x * 3 + 2];
-					n++;
-				}
-			}
-			uint32_t r = sum[0] / n, g = sum[1] / n, b = sum[2] / n;
-			out[(size_t)dy * dw + dx] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
-		}
-	}
-	return dst;
-}
-
-uint8_t *glassbg_decode_file(const char *path, int panel_w, int panel_h) {
-	if (!path || !path[0] || panel_w <= 0 || panel_h <= 0) {
+uint8_t *glassbg_decode_rgb(const char *full_path, int panel_w, int panel_h, int *out_w, int *out_h) {
+	if (!full_path || !full_path[0] || panel_w <= 0 || panel_h <= 0 || !out_w || !out_h) {
 		return NULL;
 	}
 	size_t size = 0;
-	uint8_t *data = read_whole(path, &size);
+	uint8_t *data = read_whole(full_path, &size);
 	if (!data) {
 		return NULL;
 	}
-	int sw = 0, sh = 0;
-	uint8_t *rgb = decode_small(data, size, panel_w, panel_h, &sw, &sh);
+	int target_short = (panel_w < panel_h ? panel_w : panel_h) * 2;
+	int target_long = (panel_w > panel_h ? panel_w : panel_h) * 2;
+	uint8_t *rgb = NULL;
+	if (size >= 2 && data[0] == 0xFF && data[1] == 0xD8) {
+		rgb = jpeg_scaled_decode(data, size, target_short, out_w, out_h, NULL, NULL);
+		if (!rgb) {
+			rgb = jpeg_planes_decode(data, size, target_long, PLANES_BUDGET_BYTES, out_w, out_h, NULL);
+		}
+	} else if (size >= 8 && data[0] == 0x89 && data[1] == 'P') {
+		rgb = png_scaled_decode(data, size, target_short, out_w, out_h);
+	}
 	free(data);
+	return rgb;
+}
+
+uint8_t *glassbg_default_to_rgb(int *out_w, int *out_h) {
+	int sw = (int)glass_wallpaper_dsc.header.w;
+	int sh = (int)glass_wallpaper_dsc.header.h;
+	if (sw <= 0 || sh <= 0 || !glass_wallpaper_dsc.data || !out_w || !out_h) {
+		return NULL;
+	}
+	uint8_t *rgb = malloc((size_t)sw * (size_t)sh * 3);
+	if (!rgb) {
+		return NULL;
+	}
+	const uint16_t *src = (const uint16_t *)glass_wallpaper_dsc.data;
+	for (int i = 0; i < sw * sh; i++) {
+		uint16_t p = src[i];
+		rgb[i * 3 + 0] = (uint8_t)(((p >> 11) & 0x1F) * 255 / 31);
+		rgb[i * 3 + 1] = (uint8_t)(((p >> 5) & 0x3F) * 255 / 63);
+		rgb[i * 3 + 2] = (uint8_t)((p & 0x1F) * 255 / 31);
+	}
+	*out_w = sw;
+	*out_h = sh;
+	return rgb;
+}
+
+void glassbg_render_rgb565(const uint8_t *src, int sw, int sh, uint8_t *dst, int dw, int dh,
+						   int fit_mode, int zoom, int pan_x, int pan_y, bool bilinear) {
+	if (!src || !dst || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) {
+		return;
+	}
+	float scale_w = (float)dw / (float)sw;
+	float scale_h = (float)dh / (float)sh;
+	float base_scale = (fit_mode == GLASSBG_FIT_COVER) ? (scale_w > scale_h ? scale_w : scale_h)
+													   : (scale_w < scale_h ? scale_w : scale_h);
+	float scale = base_scale * ((float)clamp_int(zoom, 100, 300) / 100.0f);
+	if (scale < 0.001f) {
+		scale = 0.001f;
+	}
+
+	float draw_w = (float)sw * scale;
+	float draw_h = (float)sh * scale;
+	float max_shift_x = (draw_w > (float)dw) ? (draw_w - (float)dw) * 0.5f : 0.0f;
+	float max_shift_y = (draw_h > (float)dh) ? (draw_h - (float)dh) * 0.5f : 0.0f;
+	float off_x = ((float)dw - draw_w) * 0.5f + ((float)clamp_int(pan_x, -100, 100) / 100.0f) * max_shift_x;
+	float off_y = ((float)dh - draw_h) * 0.5f + ((float)clamp_int(pan_y, -100, 100) / 100.0f) * max_shift_y;
+	float inv_scale = 1.0f / scale;
+
+	int32_t step = (int32_t)(inv_scale * 65536.0f + 0.5f);
+	int32_t sx_start = (int32_t)((-off_x) * inv_scale * 65536.0f);
+	int32_t sy_fp = (int32_t)((-off_y) * inv_scale * 65536.0f);
+	const uint16_t letterbox = 0x0842; // deep dark #080a12 for Contain mode
+	uint16_t *out = (uint16_t *)dst;
+
+	for (int dy = 0; dy < dh; dy++, sy_fp += step) {
+		int iy = sy_fp >> 16;
+		uint16_t *row_out = out + (size_t)dy * (size_t)dw;
+		if (iy < 0 || iy >= sh) {
+			for (int dx = 0; dx < dw; dx++) {
+				row_out[dx] = letterbox;
+			}
+			continue;
+		}
+		int32_t sx_fp = sx_start;
+		if (!bilinear) {
+			const uint8_t *row_src = src + (size_t)iy * (size_t)sw * 3;
+			for (int dx = 0; dx < dw; dx++, sx_fp += step) {
+				int ix = sx_fp >> 16;
+				if (ix < 0 || ix >= sw) {
+					row_out[dx] = letterbox;
+				} else {
+					const uint8_t *p = row_src + (size_t)ix * 3;
+					row_out[dx] = (uint16_t)(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+				}
+			}
+		} else {
+			int iy1 = (iy + 1 < sh) ? iy + 1 : iy;
+			uint32_t fy = (uint32_t)((sy_fp >> 8) & 0xFF);
+			uint32_t ify = 256u - fy;
+			const uint8_t *r0 = src + (size_t)iy * (size_t)sw * 3;
+			const uint8_t *r1 = src + (size_t)iy1 * (size_t)sw * 3;
+			for (int dx = 0; dx < dw; dx++, sx_fp += step) {
+				int ix = sx_fp >> 16;
+				if (ix < 0 || ix >= sw) {
+					row_out[dx] = letterbox;
+					continue;
+				}
+				int ix1 = (ix + 1 < sw) ? ix + 1 : ix;
+				uint32_t fx = (uint32_t)((sx_fp >> 8) & 0xFF);
+				uint32_t ifx = 256u - fx;
+				const uint8_t *p00 = r0 + (size_t)ix * 3;
+				const uint8_t *p10 = r0 + (size_t)ix1 * 3;
+				const uint8_t *p01 = r1 + (size_t)ix * 3;
+				const uint8_t *p11 = r1 + (size_t)ix1 * 3;
+				uint32_t w00 = ifx * ify;
+				uint32_t w10 = fx * ify;
+				uint32_t w01 = ifx * fy;
+				uint32_t w11 = fx * fy;
+				uint32_t r = (p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) >> 16;
+				uint32_t g = (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11) >> 16;
+				uint32_t b = (p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11) >> 16;
+				row_out[dx] = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+			}
+		}
+	}
+}
+
+uint8_t *glassbg_decode_file(const char *path, int panel_w, int panel_h) {
+	int sw = 0, sh = 0;
+	uint8_t *rgb = glassbg_decode_rgb(path, panel_w, panel_h, &sw, &sh);
 	if (!rgb || sw <= 0 || sh <= 0) {
 		free(rgb);
 		return NULL;
 	}
-	int x0, y0, cw, ch;
-	crop_rect(sw, sh, panel_w, panel_h, &x0, &y0, &cw, &ch);
-	uint8_t *px = resample_rgb565(rgb, sw, x0, y0, cw, ch, panel_w, panel_h);
+	uint8_t *px = malloc((size_t)panel_w * (size_t)panel_h * 2);
+	if (px) {
+		glassbg_render_rgb565(rgb, sw, sh, px, panel_w, panel_h, GLASSBG_FIT_COVER, 100, 0, 0, true);
+	}
 	free(rgb);
 	return px;
 }
@@ -343,35 +393,49 @@ static void set_custom(uint8_t *px, int w, int h) {
 	}
 }
 
+static void save_wallpaper_config(void) {
+	config_set("ui", "glass_wallpaper", wallpaper_path);
+	config_set_int("ui", "glass_wallpaper_fit", crop_fit);
+	config_set_int("ui", "glass_wallpaper_zoom", crop_zoom);
+	config_set_int("ui", "glass_wallpaper_pan_x", crop_pan_x);
+	config_set_int("ui", "glass_wallpaper_pan_y", crop_pan_y);
+	config_save();
+}
+
 void glassbg_install(uint8_t *px, int panel_w, int panel_h, const char *name) {
 	if (!px) {
 		return;
 	}
+	glassbg_install_cropped(px, panel_w, panel_h, name, GLASSBG_FIT_COVER, 100, 0, 0);
+}
+
+void glassbg_install_cropped(uint8_t *px, int panel_w, int panel_h, const char *rel_path,
+							 int fit_mode, int zoom, int pan_x, int pan_y) {
 	set_custom(px, panel_w, panel_h);
-	snprintf(wallpaper_name, sizeof(wallpaper_name), "%s", name ? name : "");
-	config_set("ui", "glass_wallpaper", wallpaper_name);
-	config_save();
+	snprintf(wallpaper_path, sizeof(wallpaper_path), "%s", rel_path ? rel_path : "");
+	crop_fit = (fit_mode == GLASSBG_FIT_CONTAIN) ? GLASSBG_FIT_CONTAIN : GLASSBG_FIT_COVER;
+	crop_zoom = clamp_int(zoom, 100, 300);
+	crop_pan_x = clamp_int(pan_x, -100, 100);
+	crop_pan_y = clamp_int(pan_y, -100, 100);
+	save_wallpaper_config();
 	pending = false;
 	theme_repaint();
 }
 
 void glassbg_reset(void) {
 	set_custom(NULL, 0, 0);
-	wallpaper_name[0] = '\0';
-	config_set("ui", "glass_wallpaper", "");
-	config_save();
+	wallpaper_path[0] = '\0';
+	crop_fit = GLASSBG_FIT_COVER;
+	crop_zoom = 100;
+	crop_pan_x = 0;
+	crop_pan_y = 0;
+	save_wallpaper_config();
 	pending = false;
 	theme_repaint();
 }
 
 static int dim_clamp(int percent) {
-	if (percent < 0) {
-		percent = 0;
-	}
-	if (percent > GLASSBG_DIM_MAX) {
-		percent = GLASSBG_DIM_MAX;
-	}
-	return percent;
+	return clamp_int(percent, 0, GLASSBG_DIM_MAX);
 }
 
 void glassbg_set_dim(int percent) {
@@ -386,26 +450,65 @@ void glassbg_preview_dim(int percent) {
 	theme_repaint();
 }
 
+// Resolve a saved relative path on the card, falling back to Wallpaper/<name>
+// for legacy bare filenames from older builds.
+static bool resolve_full_path(char *out, size_t out_sz) {
+	if (!wallpaper_path[0] || !card_root[0]) {
+		return false;
+	}
+	snprintf(out, out_sz, "%s/%s", card_root, wallpaper_path);
+	struct stat st;
+	if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) {
+		return true;
+	}
+	if (!strchr(wallpaper_path, '/')) {
+		snprintf(out, out_sz, "%s/%s/%s", card_root, DIR_NAME, wallpaper_path);
+		if (stat(out, &st) == 0 && S_ISREG(st.st_mode)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void glassbg_sync(void) {
 	if (!pending) {
 		return;
 	}
-	// Only Liquid Glass shows a wallpaper; on any other theme leave the choice
-	// pending so the decode happens when glass is next selected, not now.
-	if (!theme_is_liquid_glass()) {
-		return;
-	}
 	pending = false;
-	if (!wallpaper_name[0] || !card_root[0]) {
+
+	bool default_crop = (crop_fit == GLASSBG_FIT_COVER && crop_zoom == 100 && crop_pan_x == 0 && crop_pan_y == 0);
+	if (!wallpaper_path[0] && default_crop) {
 		set_custom(NULL, 0, 0);
 		return;
 	}
-	char path[800];
-	snprintf(path, sizeof(path), "%s/%s/%s", card_root, DIR_NAME, wallpaper_name);
+
 	lv_display_t *disp = lv_display_get_default();
-	int w = (int)lv_display_get_horizontal_resolution(disp);
-	int h = (int)lv_display_get_vertical_resolution(disp);
-	uint8_t *px = glassbg_decode_file(path, w, h);
+	int w = disp ? (int)lv_display_get_horizontal_resolution(disp) : 240;
+	int h = disp ? (int)lv_display_get_vertical_resolution(disp) : 320;
+	if (w <= 0) w = 240;
+	if (h <= 0) h = 320;
+
+	int sw = 0, sh = 0;
+	uint8_t *rgb = NULL;
+	if (wallpaper_path[0]) {
+		char full[1024];
+		if (resolve_full_path(full, sizeof(full))) {
+			rgb = glassbg_decode_rgb(full, w, h, &sw, &sh);
+		}
+	} else {
+		rgb = glassbg_default_to_rgb(&sw, &sh);
+	}
+
+	if (!rgb || sw <= 0 || sh <= 0) {
+		free(rgb);
+		set_custom(NULL, 0, 0);
+		return;
+	}
+	uint8_t *px = malloc((size_t)w * (size_t)h * 2);
+	if (px) {
+		glassbg_render_rgb565(rgb, sw, sh, px, w, h, crop_fit, crop_zoom, crop_pan_x, crop_pan_y, true);
+	}
+	free(rgb);
 	set_custom(px, w, h);
 }
 
@@ -422,14 +525,31 @@ void glassbg_set_root(const char *root) {
 }
 
 void glassbg_init(void) {
-	dim_percent = (int)config_get_int("ui", "glass_wallpaper_dim", GLASSBG_DIM_DEFAULT);
-	if (dim_percent < 0) {
-		dim_percent = 0;
-	}
-	if (dim_percent > GLASSBG_DIM_MAX) {
-		dim_percent = GLASSBG_DIM_MAX;
-	}
-	snprintf(wallpaper_name, sizeof(wallpaper_name), "%s", config_get("ui", "glass_wallpaper", ""));
+	dim_percent = dim_clamp((int)config_get_int("ui", "glass_wallpaper_dim", GLASSBG_DIM_DEFAULT));
 	artwork_mode = config_get_bool("ui", "glass_bg_artwork", false);
+
+	const char *saved = config_get("ui", "glass_wallpaper", "");
+	if (saved && saved[0]) {
+		snprintf(wallpaper_path, sizeof(wallpaper_path), "%s", saved);
+		crop_fit = (int)config_get_int("ui", "glass_wallpaper_fit", GLASSBG_FIT_COVER);
+		crop_zoom = (int)config_get_int("ui", "glass_wallpaper_zoom", 100);
+		crop_pan_x = (int)config_get_int("ui", "glass_wallpaper_pan_x", 0);
+		crop_pan_y = (int)config_get_int("ui", "glass_wallpaper_pan_y", 0);
+	} else {
+		// One-time migration from legacy [homescreen] wallpaper config.
+		const char *hs_wp = config_get("homescreen", "wallpaper", "");
+		snprintf(wallpaper_path, sizeof(wallpaper_path), "%s", hs_wp ? hs_wp : "");
+		crop_fit = (int)config_get_int("homescreen", "fit", GLASSBG_FIT_COVER);
+		crop_zoom = (int)config_get_int("homescreen", "zoom", 100);
+		crop_pan_x = (int)config_get_int("homescreen", "pan_x", 0);
+		crop_pan_y = (int)config_get_int("homescreen", "pan_y", 0);
+		if (wallpaper_path[0]) {
+			save_wallpaper_config();
+		}
+	}
+	crop_fit = (crop_fit == GLASSBG_FIT_CONTAIN) ? GLASSBG_FIT_CONTAIN : GLASSBG_FIT_COVER;
+	crop_zoom = clamp_int(crop_zoom, 100, 300);
+	crop_pan_x = clamp_int(crop_pan_x, -100, 100);
+	crop_pan_y = clamp_int(crop_pan_y, -100, 100);
 	pending = true;
 }
