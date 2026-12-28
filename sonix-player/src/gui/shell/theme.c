@@ -966,16 +966,16 @@ static bool glass_tint_on(void) { return selected_kind == THEME_KIND_LIQUID_GLAS
 
 lv_color_t theme_glass_frost(void) {
 	if (!glass_tint_on()) {
-		return lv_color_white();
+		return lv_color_make(22, 26, 36);
 	}
-	return lv_color_mix(active->accent, lv_color_white(), 120);
+	return lv_color_mix(active->accent, lv_color_make(22, 26, 36), 96);
 }
 
 lv_color_t theme_glass_frost_grad(void) {
 	if (!glass_tint_on()) {
-		return lv_color_make(175, 190, 212);
+		return lv_color_make(40, 46, 60);
 	}
-	return lv_color_mix(active->accent, lv_color_make(175, 190, 212), 160);
+	return lv_color_mix(active->accent, lv_color_make(40, 46, 60), 120);
 }
 
 lv_color_t theme_glass_rim(void) {

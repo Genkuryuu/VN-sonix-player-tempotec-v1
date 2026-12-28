@@ -29,11 +29,11 @@ typedef enum {
 // the wallpaper shows through almost fully, defined by a bright specular rim
 // and a faint top highlight -- not a gray or dark film. Panels and bars keep a
 // half-dark ground so their white labels stay legible.
-#define THEME_GLASS_PANEL_OPA LV_OPA_50
-#define THEME_GLASS_CARD_OPA LV_OPA_10
-#define THEME_GLASS_CARD_PRESSED_OPA LV_OPA_30
+#define THEME_GLASS_PANEL_OPA 166
+#define THEME_GLASS_CARD_OPA 64
+#define THEME_GLASS_CARD_PRESSED_OPA 115
 #define THEME_GLASS_EDGE_OPA LV_OPA_60
-#define THEME_GLASS_ACCENT_OPA LV_OPA_80
+#define THEME_GLASS_ACCENT_OPA 230
 
 // Fixed semantic accents used by Tokyo Night's function-matched glyphs.
 // Amber on Black and OLED map every icon role to their accent (signal amber,
