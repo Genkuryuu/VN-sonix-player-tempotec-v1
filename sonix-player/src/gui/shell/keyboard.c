@@ -178,6 +178,7 @@ struct keyboard_s {
 	uint32_t shift_tap_ms; // last shift tap, to recognise the double
 	bool symbols;
 	bool symbols2;	  // the second symbol page, in the QWERTY panel and on the keypad
+	bool telex_raw;	  // Vietnamese Telex undo active for the current word
 
 	key_ref_t refs[KB_MAX_KEYS];
 
@@ -537,6 +538,7 @@ static void kb_t9_space_cb(lv_event_t *e) {
 		return;
 	}
 	kb_t9_commit(kb);
+	kb->telex_raw = false;
 	lv_textarea_add_text(kb->field, " ");
 }
 
@@ -576,14 +578,551 @@ static void kb_t9_shift_cb(lv_event_t *e) {
 }
 
 // ---------------------------------------------------------------------------
+// Vietnamese Telex IME (Unicode NFC)
+//
+// Active only on KB_LAYOUT_VIETNAMESE in letter mode and never on password
+// fields. Transforms the current word before the cursor in place using
+// standard Telex rules (aa/aw/ee/oo/ow/uw/w/dd, tones s/f/r/x/j, tone removal
+// z, and double-key undo into raw mode for the remainder of the word).
+// ---------------------------------------------------------------------------
+
+#define TELEX_MAX_WORD 16
+
+enum {
+	VN_V_A = 0,
+	VN_V_AW,
+	VN_V_AA,
+	VN_V_E,
+	VN_V_EE,
+	VN_V_I,
+	VN_V_O,
+	VN_V_OO,
+	VN_V_OW,
+	VN_V_U,
+	VN_V_UW,
+	VN_V_Y,
+	VN_V_COUNT,
+};
+
+// Precomposed Unicode NFC code points indexed by [vowel_id][tone], where
+// tone is 0=none, 1=sac, 2=huyen, 3=hoi, 4=nga, 5=nang.
+static const uint16_t VN_LOWER[VN_V_COUNT][6] = {
+	[VN_V_A]  = {0x0061, 0x00E1, 0x00E0, 0x1EA3, 0x00E3, 0x1EA1},
+	[VN_V_AW] = {0x0103, 0x1EAF, 0x1EB1, 0x1EB3, 0x1EB5, 0x1EB7},
+	[VN_V_AA] = {0x00E2, 0x1EA5, 0x1EA7, 0x1EA9, 0x1EAB, 0x1EAD},
+	[VN_V_E]  = {0x0065, 0x00E9, 0x00E8, 0x1EBB, 0x1EBD, 0x1EB9},
+	[VN_V_EE] = {0x00EA, 0x1EBF, 0x1EC1, 0x1EC3, 0x1EC5, 0x1EC7},
+	[VN_V_I]  = {0x0069, 0x00ED, 0x00EC, 0x1EC9, 0x0129, 0x1ECB},
+	[VN_V_O]  = {0x006F, 0x00F3, 0x00F2, 0x1ECF, 0x00F5, 0x1ECD},
+	[VN_V_OO] = {0x00F4, 0x1ED1, 0x1ED3, 0x1ED5, 0x1ED7, 0x1ED9},
+	[VN_V_OW] = {0x01A1, 0x1EDB, 0x1EDD, 0x1EDF, 0x1EE1, 0x1EE3},
+	[VN_V_U]  = {0x0075, 0x00FA, 0x00F9, 0x1EE7, 0x0169, 0x1EE5},
+	[VN_V_UW] = {0x01B0, 0x1EE9, 0x1EEB, 0x1EED, 0x1EEF, 0x1EF1},
+	[VN_V_Y]  = {0x0079, 0x00FD, 0x1EF3, 0x1EF7, 0x1EF9, 0x1EF5},
+};
+
+static const uint16_t VN_UPPER[VN_V_COUNT][6] = {
+	[VN_V_A]  = {0x0041, 0x00C1, 0x00C0, 0x1EA2, 0x00C3, 0x1EA0},
+	[VN_V_AW] = {0x0102, 0x1EAE, 0x1EB0, 0x1EB2, 0x1EB4, 0x1EB6},
+	[VN_V_AA] = {0x00C2, 0x1EA4, 0x1EA6, 0x1EA8, 0x1EAA, 0x1EAC},
+	[VN_V_E]  = {0x0045, 0x00C9, 0x00C8, 0x1EBA, 0x1EBC, 0x1EB8},
+	[VN_V_EE] = {0x00CA, 0x1EBE, 0x1EC0, 0x1EC2, 0x1EC4, 0x1EC6},
+	[VN_V_I]  = {0x0049, 0x00CD, 0x00CC, 0x1EC8, 0x0128, 0x1ECA},
+	[VN_V_O]  = {0x004F, 0x00D3, 0x00D2, 0x1ECE, 0x00D5, 0x1ECC},
+	[VN_V_OO] = {0x00D4, 0x1ED0, 0x1ED2, 0x1ED4, 0x1ED6, 0x1ED8},
+	[VN_V_OW] = {0x01A0, 0x1EDA, 0x1EDC, 0x1EDE, 0x1EE0, 0x1EE2},
+	[VN_V_U]  = {0x0055, 0x00DA, 0x00D9, 0x1EE6, 0x0168, 0x1EE4},
+	[VN_V_UW] = {0x01AF, 0x1EE8, 0x1EEA, 0x1EEC, 0x1EEE, 0x1EF0},
+	[VN_V_Y]  = {0x0059, 0x00DD, 0x1EF2, 0x1EF6, 0x1EF8, 0x1EF4},
+};
+
+static bool vn_decode_vowel(uint32_t cp, int *vid_out, int *tone_out, bool *upper_out) {
+	if (cp > 0xFFFF) {
+		return false;
+	}
+	uint16_t u = (uint16_t)cp;
+	for (int v = 0; v < VN_V_COUNT; v++) {
+		for (int t = 0; t < 6; t++) {
+			if (VN_LOWER[v][t] == u) {
+				if (vid_out) {
+					*vid_out = v;
+				}
+				if (tone_out) {
+					*tone_out = t;
+				}
+				if (upper_out) {
+					*upper_out = false;
+				}
+				return true;
+			}
+			if (VN_UPPER[v][t] == u) {
+				if (vid_out) {
+					*vid_out = v;
+				}
+				if (tone_out) {
+					*tone_out = t;
+				}
+				if (upper_out) {
+					*upper_out = true;
+				}
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static uint32_t vn_encode_vowel(int vid, int tone, bool upper) {
+	return upper ? VN_UPPER[vid][tone] : VN_LOWER[vid][tone];
+}
+
+static char vn_vowel_base(int vid) {
+	switch (vid) {
+	case VN_V_A:
+	case VN_V_AW:
+	case VN_V_AA:
+		return 'a';
+	case VN_V_E:
+	case VN_V_EE:
+		return 'e';
+	case VN_V_I:
+		return 'i';
+	case VN_V_O:
+	case VN_V_OO:
+	case VN_V_OW:
+		return 'o';
+	case VN_V_U:
+	case VN_V_UW:
+		return 'u';
+	case VN_V_Y:
+		return 'y';
+	default:
+		return 0;
+	}
+}
+
+static bool vn_vowel_is_modified(int vid) {
+	return vid == VN_V_AW || vid == VN_V_AA || vid == VN_V_EE || vid == VN_V_OO || vid == VN_V_OW || vid == VN_V_UW;
+}
+
+static bool vn_is_letter(uint32_t cp) {
+	if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z')) {
+		return true;
+	}
+	if (cp == 0x0110 || cp == 0x0111) {
+		return true;
+	}
+	return vn_decode_vowel(cp, NULL, NULL, NULL);
+}
+
+static char vn_ascii_lower(uint32_t cp) {
+	if (cp >= 'A' && cp <= 'Z') {
+		return (char)(cp + ('a' - 'A'));
+	}
+	if (cp >= 'a' && cp <= 'z') {
+		return (char)cp;
+	}
+	return 0;
+}
+
+static int vn_utf8_decode_one(const char *s, uint32_t *cp_out) {
+	unsigned char c = (unsigned char)s[0];
+	if (c < 0x80) {
+		*cp_out = c;
+		return 1;
+	}
+	if ((c & 0xE0) == 0xC0 && s[1]) {
+		*cp_out = ((uint32_t)(c & 0x1F) << 6) | (uint32_t)((unsigned char)s[1] & 0x3F);
+		return 2;
+	}
+	if ((c & 0xF0) == 0xE0 && s[1] && s[2]) {
+		*cp_out = ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)((unsigned char)s[1] & 0x3F) << 6) |
+				  (uint32_t)((unsigned char)s[2] & 0x3F);
+		return 3;
+	}
+	if ((c & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) {
+		*cp_out = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)((unsigned char)s[1] & 0x3F) << 12) |
+				  ((uint32_t)((unsigned char)s[2] & 0x3F) << 6) | (uint32_t)((unsigned char)s[3] & 0x3F);
+		return 4;
+	}
+	*cp_out = c;
+	return 1;
+}
+
+static int vn_utf8_encode_one(uint32_t cp, char *out) {
+	if (cp < 0x80) {
+		out[0] = (char)cp;
+		return 1;
+	}
+	if (cp < 0x800) {
+		out[0] = (char)(0xC0 | (cp >> 6));
+		out[1] = (char)(0x80 | (cp & 0x3F));
+		return 2;
+	}
+	if (cp < 0x10000) {
+		out[0] = (char)(0xE0 | (cp >> 12));
+		out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+		out[2] = (char)(0x80 | (cp & 0x3F));
+		return 3;
+	}
+	out[0] = (char)(0xF0 | (cp >> 18));
+	out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+	out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+	out[3] = (char)(0x80 | (cp & 0x3F));
+	return 4;
+}
+
+static int vn_count_vowel_clusters(const uint32_t *w, int len) {
+	int clusters = 0;
+	bool in_vowel = false;
+	for (int i = 0; i < len; i++) {
+		bool is_v = vn_decode_vowel(w[i], NULL, NULL, NULL);
+		if (is_v && !in_vowel) {
+			clusters++;
+		}
+		in_vowel = is_v;
+	}
+	return clusters;
+}
+
+static int vn_collect_nucleus(const uint32_t *w, int len, int *idx_out, int max_out) {
+	int raw[TELEX_MAX_WORD];
+	int raw_n = 0;
+	for (int i = 0; i < len && raw_n < TELEX_MAX_WORD; i++) {
+		if (vn_decode_vowel(w[i], NULL, NULL, NULL)) {
+			raw[raw_n++] = i;
+		}
+	}
+	int start = 0;
+	if (raw_n >= 2 && raw[0] == 1) {
+		char c0 = vn_ascii_lower(w[0]);
+		int v0 = 0;
+		if (vn_decode_vowel(w[1], &v0, NULL, NULL)) {
+			char b0 = vn_vowel_base(v0);
+			if ((c0 == 'q' && b0 == 'u') || (c0 == 'g' && b0 == 'i')) {
+				start = 1;
+			}
+		}
+	}
+	int n = 0;
+	for (int i = start; i < raw_n && n < max_out; i++) {
+		idx_out[n++] = raw[i];
+	}
+	return n;
+}
+
+static int vn_tone_target(const uint32_t *w, int len) {
+	int nuc[TELEX_MAX_WORD];
+	int n = vn_collect_nucleus(w, len, nuc, TELEX_MAX_WORD);
+	if (n <= 0) {
+		return -1;
+	}
+	if (n == 1) {
+		return nuc[0];
+	}
+	int mod_idx = -1;
+	for (int i = 0; i < n; i++) {
+		int vid = 0;
+		if (vn_decode_vowel(w[nuc[i]], &vid, NULL, NULL) && vn_vowel_is_modified(vid)) {
+			mod_idx = nuc[i];
+		}
+	}
+	if (mod_idx >= 0) {
+		return mod_idx;
+	}
+	if (n >= 3) {
+		return nuc[1];
+	}
+	bool has_coda = (nuc[n - 1] < len - 1);
+	if (has_coda) {
+		return nuc[1];
+	}
+	int v0 = 0, v1 = 0;
+	vn_decode_vowel(w[nuc[0]], &v0, NULL, NULL);
+	vn_decode_vowel(w[nuc[1]], &v1, NULL, NULL);
+	char b0 = vn_vowel_base(v0);
+	char b1 = vn_vowel_base(v1);
+	if ((b0 == 'o' && (b1 == 'a' || b1 == 'e')) || (b0 == 'u' && b1 == 'y')) {
+		return nuc[1];
+	}
+	return nuc[0];
+}
+
+static int vn_get_and_clear_tone(uint32_t *w, int len) {
+	int found = 0;
+	for (int i = 0; i < len; i++) {
+		int vid = 0, tone = 0;
+		bool upper = false;
+		if (vn_decode_vowel(w[i], &vid, &tone, &upper) && tone != 0) {
+			if (found == 0) {
+				found = tone;
+			}
+			w[i] = vn_encode_vowel(vid, 0, upper);
+		}
+	}
+	return found;
+}
+
+static void vn_apply_tone(uint32_t *w, int len, int tone) {
+	if (tone <= 0 || tone > 5) {
+		return;
+	}
+	int target = vn_tone_target(w, len);
+	if (target < 0) {
+		return;
+	}
+	int vid = 0, old_tone = 0;
+	bool upper = false;
+	if (vn_decode_vowel(w[target], &vid, &old_tone, &upper)) {
+		w[target] = vn_encode_vowel(vid, tone, upper);
+	}
+}
+
+static void vn_reposition_tone(uint32_t *w, int len) {
+	int tone = vn_get_and_clear_tone(w, len);
+	if (tone != 0) {
+		vn_apply_tone(w, len, tone);
+	}
+}
+
+static bool kb_telex_try_apply(keyboard_t *kb, char ch) {
+	const char *text = lv_textarea_get_text(kb->field);
+	if (!text) {
+		text = "";
+	}
+	uint32_t cursor = lv_textarea_get_cursor_pos(kb->field);
+
+	uint32_t old_w[TELEX_MAX_WORD];
+	int wlen = 0;
+	bool overflow = false;
+	uint32_t idx = 0;
+	for (const char *p = text; *p && idx < cursor;) {
+		uint32_t cp = 0;
+		p += vn_utf8_decode_one(p, &cp);
+		idx++;
+		if (vn_is_letter(cp)) {
+			if (wlen < TELEX_MAX_WORD) {
+				old_w[wlen++] = cp;
+			} else {
+				overflow = true;
+			}
+		} else {
+			wlen = 0;
+			overflow = false;
+		}
+	}
+
+	if (wlen == 0) {
+		kb->telex_raw = false;
+	}
+	if (kb->telex_raw || overflow || wlen > 8) {
+		return false;
+	}
+	if (vn_count_vowel_clusters(old_w, wlen) > 1) {
+		return false;
+	}
+
+	uint32_t new_w[TELEX_MAX_WORD];
+	memcpy(new_w, old_w, (size_t)wlen * sizeof(uint32_t));
+	int nlen = wlen;
+	bool changed = false;
+	char k = vn_ascii_lower((uint32_t)(unsigned char)ch);
+
+	if (k == 'd' && wlen >= 1) {
+		if (new_w[0] == 'd' || new_w[0] == 'D') {
+			new_w[0] = (new_w[0] == 'D') ? 0x0110 : 0x0111;
+			changed = true;
+		} else if (new_w[0] == 0x0110 || new_w[0] == 0x0111) {
+			new_w[0] = (new_w[0] == 0x0110) ? 'D' : 'd';
+			if (nlen < TELEX_MAX_WORD) {
+				new_w[nlen++] = (uint32_t)(unsigned char)ch;
+			}
+			kb->telex_raw = true;
+			changed = true;
+		}
+	} else if (k == 'a' || k == 'e' || k == 'o') {
+		int target_vid = (k == 'a') ? VN_V_AA : (k == 'e' ? VN_V_EE : VN_V_OO);
+		int plain_vid = (k == 'a') ? VN_V_A : (k == 'e' ? VN_V_E : VN_V_O);
+		for (int i = wlen - 1; i >= 0; i--) {
+			int vid = 0, tone = 0;
+			bool upper = false;
+			if (!vn_decode_vowel(new_w[i], &vid, &tone, &upper) || vn_vowel_base(vid) != k) {
+				continue;
+			}
+			if (vid == target_vid) {
+				new_w[i] = vn_encode_vowel(plain_vid, tone, upper);
+				if (nlen < TELEX_MAX_WORD) {
+					new_w[nlen++] = (uint32_t)(unsigned char)ch;
+				}
+				vn_reposition_tone(new_w, nlen);
+				kb->telex_raw = true;
+			} else {
+				new_w[i] = vn_encode_vowel(target_vid, tone, upper);
+				vn_reposition_tone(new_w, nlen);
+			}
+			changed = true;
+			break;
+		}
+	} else if (k == 'w') {
+		for (int i = 0; i + 1 < wlen; i++) {
+			if (i == 1 && vn_ascii_lower(new_w[0]) == 'q') {
+				continue;
+			}
+			int v0 = 0, t0 = 0, v1 = 0, t1 = 0;
+			bool u0 = false, u1 = false;
+			if (!vn_decode_vowel(new_w[i], &v0, &t0, &u0) || !vn_decode_vowel(new_w[i + 1], &v1, &t1, &u1)) {
+				continue;
+			}
+			if ((v0 == VN_V_U || v0 == VN_V_UW) && (v1 == VN_V_O || v1 == VN_V_OW)) {
+				if (v0 == VN_V_UW && v1 == VN_V_OW) {
+					new_w[i] = vn_encode_vowel(VN_V_U, t0, u0);
+					new_w[i + 1] = vn_encode_vowel(VN_V_O, t1, u1);
+					if (nlen < TELEX_MAX_WORD) {
+						new_w[nlen++] = (uint32_t)(unsigned char)ch;
+					}
+					vn_reposition_tone(new_w, nlen);
+					kb->telex_raw = true;
+				} else {
+					new_w[i] = vn_encode_vowel(VN_V_UW, t0, u0);
+					new_w[i + 1] = vn_encode_vowel(VN_V_OW, t1, u1);
+					vn_reposition_tone(new_w, nlen);
+				}
+				changed = true;
+				break;
+			}
+		}
+
+		if (!changed) {
+			int nuc[TELEX_MAX_WORD];
+			int nuc_n = vn_collect_nucleus(new_w, wlen, nuc, TELEX_MAX_WORD);
+			for (int j = nuc_n - 1; j >= 0; j--) {
+				int i = nuc[j];
+				int vid = 0, tone = 0;
+				bool upper = false;
+				if (!vn_decode_vowel(new_w[i], &vid, &tone, &upper)) {
+					continue;
+				}
+				char b = vn_vowel_base(vid);
+				if (b != 'a' && b != 'o' && b != 'u') {
+					continue;
+				}
+				int target_vid = (b == 'a') ? VN_V_AW : (b == 'o' ? VN_V_OW : VN_V_UW);
+				int plain_vid = (b == 'a') ? VN_V_A : (b == 'o' ? VN_V_O : VN_V_U);
+				if (vid == target_vid) {
+					if (b == 'u' && wlen == 1 && tone == 0) {
+						new_w[0] = (uint32_t)(unsigned char)ch;
+					} else {
+						new_w[i] = vn_encode_vowel(plain_vid, tone, upper);
+						if (nlen < TELEX_MAX_WORD) {
+							new_w[nlen++] = (uint32_t)(unsigned char)ch;
+						}
+						vn_reposition_tone(new_w, nlen);
+					}
+					kb->telex_raw = true;
+				} else {
+					new_w[i] = vn_encode_vowel(target_vid, tone, upper);
+					vn_reposition_tone(new_w, nlen);
+				}
+				changed = true;
+				break;
+			}
+		}
+
+		if (!changed && vn_count_vowel_clusters(new_w, wlen) == 0 && nlen < TELEX_MAX_WORD) {
+			new_w[nlen++] = vn_encode_vowel(VN_V_UW, 0, ch == 'W');
+			changed = true;
+		}
+	} else if (k == 's' || k == 'f' || k == 'r' || k == 'x' || k == 'j' || k == 'z') {
+		int nuc[TELEX_MAX_WORD];
+		int nuc_n = vn_collect_nucleus(new_w, wlen, nuc, TELEX_MAX_WORD);
+		if (nuc_n > 0) {
+			int want = 0;
+			if (k == 's') {
+				want = 1;
+			} else if (k == 'f') {
+				want = 2;
+			} else if (k == 'r') {
+				want = 3;
+			} else if (k == 'x') {
+				want = 4;
+			} else if (k == 'j') {
+				want = 5;
+			}
+			int cur = vn_get_and_clear_tone(new_w, nlen);
+			if (k == 'z') {
+				if (cur != 0) {
+					changed = true;
+				}
+			} else if (cur == want) {
+				if (nlen < TELEX_MAX_WORD) {
+					new_w[nlen++] = (uint32_t)(unsigned char)ch;
+				}
+				kb->telex_raw = true;
+				changed = true;
+			} else {
+				vn_apply_tone(new_w, nlen, want);
+				changed = true;
+			}
+		}
+	}
+
+	if (!changed && wlen > 0 && nlen < TELEX_MAX_WORD) {
+		int cur = vn_get_and_clear_tone(new_w, nlen);
+		if (cur != 0) {
+			new_w[nlen++] = (uint32_t)(unsigned char)ch;
+			if (vn_count_vowel_clusters(new_w, nlen) <= 1 && nlen <= 8) {
+				vn_apply_tone(new_w, nlen, cur);
+				for (int i = 0; i < wlen; i++) {
+					if (new_w[i] != old_w[i]) {
+						changed = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	if (!changed) {
+		return false;
+	}
+
+	int prefix = 0;
+	while (prefix < wlen && prefix < nlen && old_w[prefix] == new_w[prefix]) {
+		prefix++;
+	}
+	for (int i = 0; i < wlen - prefix; i++) {
+		lv_textarea_delete_char(kb->field);
+	}
+	char out[TELEX_MAX_WORD * 4 + 1];
+	int out_len = 0;
+	for (int i = prefix; i < nlen && out_len + 4 < (int)sizeof(out); i++) {
+		out_len += vn_utf8_encode_one(new_w[i], out + out_len);
+	}
+	out[out_len] = '\0';
+	if (out_len > 0) {
+		lv_textarea_add_text(kb->field, out);
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // keys
 // ---------------------------------------------------------------------------
 
 // Writes one letter and consumes a one-shot shift.
 static void kb_type(keyboard_t *kb, const char *text) {
-	lv_textarea_add_text(kb->field, text);
 	if (kb->symbols) {
+		kb->telex_raw = false;
+		lv_textarea_add_text(kb->field, text);
 		return; // on the symbol pages shift picks the page and stays
+	}
+	bool handled = false;
+	if (kb->layout == KB_LAYOUT_VIETNAMESE && !lv_textarea_get_password_mode(kb->field) && text && text[0] &&
+		!text[1] && ((text[0] >= 'a' && text[0] <= 'z') || (text[0] >= 'A' && text[0] <= 'Z'))) {
+		handled = kb_telex_try_apply(kb, text[0]);
+	}
+	if (!handled) {
+		lv_textarea_add_text(kb->field, text);
 	}
 	if (kb->shift && !kb->caps) {
 		kb->shift = false; // one-shot, like every phone keyboard, unless caps lock
@@ -649,6 +1188,7 @@ static void kb_delete_cb(lv_event_t *e) {
 		// cycle resets without consuming shift.
 		kb->t9_last_key = -1;
 		kb->t9_tap = 0;
+		kb->telex_raw = false;
 		if (kb->t9_timer) {
 			lv_timer_pause(kb->t9_timer);
 		}
@@ -679,6 +1219,7 @@ static void kb_mode_cb(lv_event_t *e) {
 static void kb_space_cb(lv_event_t *e) {
 	keyboard_t *kb = lv_event_get_user_data(e);
 	if (kb && kb->field) {
+		kb->telex_raw = false;
 		lv_textarea_add_text(kb->field, " ");
 	}
 }
@@ -1580,6 +2121,7 @@ void keyboard_reset(keyboard_t *kb) {
 	kb->caps = false;
 	kb->symbols = false;
 	kb->symbols2 = false;
+	kb->telex_raw = false;
 	kb->t9_last_key = -1;
 	kb->t9_tap = 0;
 	kb->t9_numbers = false;
