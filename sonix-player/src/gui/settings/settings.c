@@ -21,6 +21,7 @@
 #include "src/gui/settings/remap.h"
 #include "src/gui/settings/volumesteprow.h"
 #include "src/gui/settings/screensaver.h"
+#include "src/gui/shell/homescreen.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
@@ -819,6 +820,9 @@ void settings_init(gui_config_t *cfg) {
 	lv_obj_t *appearance_row = settingsrow_add(container, "appearance", NULL, switch_screen_cb, appearance_screen);
 	settingsrow_add_icon(appearance_row, &icon_ebook_theme, THEME_SEMANTIC_PURPLE);
 	settingsrow_add_caption(appearance_row, "settings_appearance_detail");
+	lv_obj_t *homescreen_row = settingsrow_add(container, "homescreen_title", NULL, switch_screen_cb, homescreen_settings_screen);
+	settingsrow_add_icon(homescreen_row, &icon_layout_grid, THEME_SEMANTIC_CYAN);
+	settingsrow_add_caption(homescreen_row, "settings_homescreen_detail");
 	lv_obj_t *screen_row = settingsrow_add(container, "settings_screen", NULL, switch_screen_cb, screensettings_screen);
 	settingsrow_add_icon(screen_row, &icon_monitor, THEME_SEMANTIC_CYAN);
 	settingsrow_add_caption(screen_row, "settings_screen_detail");
