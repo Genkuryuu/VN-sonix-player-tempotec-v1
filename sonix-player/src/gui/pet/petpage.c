@@ -243,6 +243,11 @@ static bool tap_visible;
 static lv_obj_t *name_layer;
 static lv_obj_t *name_field;
 static keyboard_t *name_keyboard;
+static lv_obj_t *box_card;
+static lv_obj_t *box_shelf_cell[PET_DROP_KINDS];
+static lv_obj_t *box_game_btn;
+static lv_obj_t *customise_name_row;
+static void pet_sync_opaque(void);
 
 // Forward: the timer and the unload path close sheets whose builders are
 // further down the file.
@@ -1706,10 +1711,11 @@ static void paint_theme_colors(void) {
 		return;
 	}
 
-	lv_obj_set_style_bg_color(health_bar, theme()->surface_pressed, 0);
+	lv_color_t bar_track = theme_is_liquid_glass() ? lv_color_make(56, 60, 74) : theme()->surface_pressed;
+	lv_obj_set_style_bg_color(health_bar, bar_track, 0);
 	lv_obj_set_style_bg_color(health_bar, theme_is_monochrome() ? theme()->accent : lv_color_hex(0xE2574C),
 							  LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(energy_bar, theme()->surface_pressed, 0);
+	lv_obj_set_style_bg_color(energy_bar, bar_track, 0);
 	lv_obj_set_style_bg_color(energy_bar, theme()->accent, LV_PART_INDICATOR);
 	lv_obj_set_style_image_recolor(health_icon, theme_is_monochrome() ? theme()->accent : lv_color_hex(0xE2574C), 0);
 	lv_obj_set_style_image_recolor(energy_icon, theme()->accent, 0);
@@ -2194,6 +2200,7 @@ static void build_tap(void) {
 	lv_obj_set_style_text_color(done_label, theme_on_accent(), 0);
 	lv_obj_set_style_text_font(done_label, &font_ui_16, 0);
 	lv_obj_center(done_label);
+	pet_sync_opaque();
 }
 
 // ---------------------------------------------------------------------------
@@ -2459,6 +2466,7 @@ static void build_treat(void) {
 	lv_obj_set_size(treat_note, 16, 16);
 	lv_obj_align(treat_note, LV_ALIGN_CENTER, 0, 0);
 	lv_obj_set_x(treat_note, 0);
+	pet_sync_opaque();
 }
 
 static void build_box(void) {
@@ -2499,6 +2507,7 @@ static void build_box(void) {
 	// page and it should look like something to read rather than a setting.
 	int y = settingsrow_header_text_top(page_cfg) + 40;
 	lv_obj_t *card = lv_obj_create(box_sheet);
+	box_card = card;
 	lv_obj_add_style(card, &theme_style_card, 0);
 	lv_obj_set_size(card, w - 2 * pad, 62);
 	lv_obj_align(card, LV_ALIGN_TOP_MID, 0, y);
@@ -2553,6 +2562,7 @@ static void build_box(void) {
 	int x = (w - total) / 2;
 	for (int i = 0; i < SHELF_COUNT; i++) {
 		lv_obj_t *cell = lv_obj_create(box_sheet);
+		box_shelf_cell[i] = cell;
 		lv_obj_add_style(cell, &theme_style_card, 0);
 		lv_obj_set_size(cell, SHELF_CELL, SHELF_CELL);
 		lv_obj_set_pos(cell, x, y);
@@ -2574,6 +2584,7 @@ static void build_box(void) {
 	// The hour's game, at the foot of the sheet.
 	y += SHELF_CELL + 16;
 	lv_obj_t *game = lv_btn_create(box_sheet);
+	box_game_btn = game;
 	lv_obj_set_size(game, w - 2 * pad, 36);
 	lv_obj_set_pos(game, pad, y);
 	lv_obj_set_style_radius(game, 10, 0);
@@ -2588,6 +2599,7 @@ static void build_box(void) {
 	lv_obj_center(box_game_label);
 
 	build_treat();
+	pet_sync_opaque();
 }
 
 static void box_open(void) {
@@ -2718,6 +2730,7 @@ static void build_wardrobe(void) {
 	}
 
 	wardrobe_refresh();
+	pet_sync_opaque();
 }
 
 static void wardrobe_open_cb(lv_event_t *e) {
@@ -2892,6 +2905,7 @@ static void build_customise(void) {
 	// thing on the page that is typed rather than tapped.
 	int y = pad + page_cfg->top_bar_height + 44;
 	lv_obj_t *name_row = lv_btn_create(customise_screen);
+	customise_name_row = name_row;
 	lv_obj_set_size(name_row, card_w, 48);
 	lv_obj_set_pos(name_row, pad, y);
 	lv_obj_set_style_radius(name_row, 12, 0);
@@ -2961,6 +2975,7 @@ static void build_customise(void) {
 	name_keyboard = keyboard_create(name_layer, page_cfg->screen_width,
 									page_cfg->screen_width < 320 ? 150 : 316, name_field, NULL, "ok",
 									name_accept_cb, NULL);
+	pet_sync_opaque();
 }
 
 // ---------------------------------------------------------------------------
@@ -3294,7 +3309,73 @@ static void screen_unloaded_cb(lv_event_t *e) {
 	petwatch_flush();
 }
 
-static void theme_change_cb(void) { paint(); }
+static void pet_style_opaque_sheet(lv_obj_t *obj) {
+	if (!obj) {
+		return;
+	}
+	if (theme_is_liquid_glass()) {
+		lv_obj_set_style_bg_color(obj, theme()->screen_bg, 0);
+		lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+		lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_NONE, 0);
+	} else {
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_COLOR, 0);
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_OPA, 0);
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_GRAD_DIR, 0);
+	}
+}
+
+static void pet_style_opaque_card(lv_obj_t *obj) {
+	if (!obj) {
+		return;
+	}
+	if (theme_is_liquid_glass()) {
+		lv_obj_set_style_bg_color(obj, theme()->panel, 0);
+		lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+		lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_NONE, 0);
+	} else {
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_COLOR, 0);
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_OPA, 0);
+		lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_GRAD_DIR, 0);
+	}
+}
+
+static void pet_sync_opaque(void) {
+	pet_style_opaque_sheet(petpage_screen);
+	pet_style_opaque_sheet(wardrobe_screen);
+	pet_style_opaque_sheet(tap_sheet);
+	pet_style_opaque_sheet(treat_sheet);
+	pet_style_opaque_sheet(box_sheet);
+	pet_style_opaque_sheet(customise_screen);
+	pet_style_opaque_sheet(name_layer);
+
+	pet_style_opaque_card(habitat);
+	pet_style_opaque_card(tap_lane);
+	pet_style_opaque_card(treat_lane);
+	pet_style_opaque_card(box_card);
+	pet_style_opaque_card(name_field);
+	for (int i = 0; i < PET_DROP_KINDS; i++) {
+		pet_style_opaque_card(box_shelf_cell[i]);
+	}
+	if (wardrobe_column) {
+		uint32_t n = lv_obj_get_child_count(wardrobe_column);
+		for (uint32_t i = 0; i < n; i++) {
+			pet_style_opaque_card(lv_obj_get_child(wardrobe_column, i));
+		}
+	}
+	if (customise_name_row) {
+		lv_obj_set_style_bg_color(customise_name_row, theme_is_liquid_glass() ? theme()->panel : theme()->surface, 0);
+		lv_obj_set_style_bg_opa(customise_name_row, LV_OPA_COVER, 0);
+	}
+	if (box_game_btn) {
+		lv_obj_set_style_bg_color(box_game_btn, theme_is_liquid_glass() ? theme()->panel : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_opa(box_game_btn, LV_OPA_COVER, 0);
+	}
+}
+
+static void theme_change_cb(void) {
+	pet_sync_opaque();
+	paint();
+}
 
 // ---------------------------------------------------------------------------
 // The page
@@ -3616,6 +3697,7 @@ static void build(void) {
 	lv_label_set_text(streak_label, "");
 
 	build_customise();
+	pet_sync_opaque();
 
 	lv_obj_add_event_cb(petpage_screen, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	lv_obj_add_event_cb(petpage_screen, screen_unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);
