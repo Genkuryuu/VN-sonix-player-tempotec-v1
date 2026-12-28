@@ -701,7 +701,6 @@ void gui_init(gui_config_t *cfg) {
 	// first. Here the read happens while the boot frame still covers the
 	// panel, so the picture is on the glass from the first frame.
 	glassbg_set_root(cfg->sd_root_path);
-	homescreen_set_root(cfg->sd_root_path);
 	glassbg_init();
 	glass_init();
 
@@ -714,8 +713,6 @@ void gui_init(gui_config_t *cfg) {
 
 	homescreen_screen = lv_obj_create(NULL);
 	homescreen_settings_screen = lv_obj_create(NULL);
-	homescreen_wp_screen = lv_obj_create(NULL);
-	homescreen_crop_screen = lv_obj_create(NULL);
 	main_menu_screen = lv_obj_create(NULL);
 	music_screen = lv_obj_create(NULL);
 	player_screen = lv_obj_create(lv_layer_top()); // a sheet, not a page: see player.h
@@ -732,6 +729,7 @@ void gui_init(gui_config_t *cfg) {
 	appearance_screen = lv_obj_create(NULL);
 	bootpicpage_screen = lv_obj_create(NULL); // the page the boot screen's Custom pill opens
 	glassbgpage_screen = lv_obj_create(NULL); // the page the glass Background row opens
+	glassbg_crop_screen = lv_obj_create(NULL);
 	iconsetpage_screen = lv_obj_create(NULL);
 	themefilepage_screen = lv_obj_create(NULL);
 	language_screen = lv_obj_create(NULL);
@@ -954,7 +952,7 @@ void gui_init(gui_config_t *cfg) {
 	// menu.
 	lv_obj_t *const back_swipe_screens[] = {
 		main_menu_screen, music_screen,			browser_screen,	  settings_screen,
-		homescreen_settings_screen, homescreen_wp_screen,
+		homescreen_settings_screen,
 		devoptions_screen, processespage_screen, musicsettings_screen, powersettings_screen, powersoundfilepage_screen, appearance_screen,
 		bootpicpage_screen, glassbgpage_screen, language_screen,
 		medialist_screen,  medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, audiobooksettings_screen,
