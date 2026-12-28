@@ -43,6 +43,10 @@ void glassbg_set_root(const char *card_root);
 // picture when one is loaded, else the supplied art. Never NULL.
 const lv_image_dsc_t *glassbg_source(void);
 
+// Optional override provider (used by homescreen.c so a cropped Home screen
+// wallpaper shines through Liquid Glass menus and settings seamlessly).
+void glassbg_set_override_cb(const lv_image_dsc_t *(*cb)(void));
+
 // The blurred-artwork background: instead of the wallpaper, the menus and
 // lists sit on the current album's cover, blurred to the panel and darkened by
 // the same dim control. Off by default, remembered in the config. Liquid Glass

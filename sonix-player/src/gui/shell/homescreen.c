@@ -414,6 +414,11 @@ static void install_wp_buffer(uint8_t *px, int w, int h) {
 		wp_ready = false;
 	}
 	hs_apply_wallpaper_to_ui();
+	theme_repaint();
+}
+
+static const lv_image_dsc_t *hs_glass_override_cb(void) {
+	return (hs_enabled && wp_ready) ? &wp_dsc : NULL;
 }
 
 static void hs_apply_wallpaper_to_ui(void) {
@@ -1072,13 +1077,13 @@ static void crop_reset_cb(lv_event_t *e) {
 static void crop_cancel_cb(lv_event_t *e) {
 	(void)e;
 	crop_free_buffers();
-	switch_screen(homescreen_settings_screen);
+	switch_screen_return_to(homescreen_settings_screen);
 }
 
 static void crop_save_cb(lv_event_t *e) {
 	(void)e;
 	if (!crop_src_rgb) {
-		switch_screen(homescreen_settings_screen);
+		switch_screen_return_to(homescreen_settings_screen);
 		return;
 	}
 	snprintf(hs_wp_rel, sizeof(hs_wp_rel), "%s", crop_pending_rel);
@@ -1101,7 +1106,7 @@ static void crop_save_cb(lv_event_t *e) {
 	crop_free_buffers();
 	hs_refresh_settings_summary();
 	toast_success("homescreen_saved");
-	switch_screen(homescreen_settings_screen);
+	switch_screen_return_to(homescreen_settings_screen);
 }
 
 // Background decode job to enter the Crop & Resize editor
@@ -1372,7 +1377,7 @@ static void wp_default_cb(lv_event_t *e) {
 	hs_save_config();
 	hs_refresh_settings_summary();
 	toast_success("glassbg_done");
-	switch_screen(homescreen_settings_screen);
+	switch_screen_return_to(homescreen_settings_screen);
 }
 
 static void wp_root_cb(lv_event_t *e) {
@@ -1448,6 +1453,7 @@ static void hs_refresh_settings_summary(void) {
 static void set_enable_cb(lv_event_t *e) {
 	hs_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 	hs_save_config();
+	theme_repaint();
 }
 
 static void set_clock_pill_cb(lv_event_t *e) {
@@ -1864,6 +1870,7 @@ void homescreen_init(gui_config_t *cfg) {
 	build_crop_screen(cfg);
 
 	switcher_register_home_screen(homescreen_screen, homescreen_crop_screen, homescreen_enabled);
+	glassbg_set_override_cb(hs_glass_override_cb);
 
 	hs_apply_clock_visibility();
 	hs_update_clock(true);

@@ -38,10 +38,21 @@ static bool artwork_mode;
 static uint8_t *artwork_px;
 static lv_image_dsc_t artwork_dsc;
 static bool artwork_active;
+static const lv_image_dsc_t *(*override_cb)(void);
+
+void glassbg_set_override_cb(const lv_image_dsc_t *(*cb)(void)) {
+	override_cb = cb;
+}
 
 const lv_image_dsc_t *glassbg_source(void) {
 	if (artwork_active) {
 		return &artwork_dsc;
+	}
+	if (override_cb) {
+		const lv_image_dsc_t *ov = override_cb();
+		if (ov) {
+			return ov;
+		}
 	}
 	return custom_active ? &custom_dsc : &glass_wallpaper_dsc;
 }
