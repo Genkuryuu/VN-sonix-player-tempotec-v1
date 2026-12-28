@@ -153,6 +153,13 @@ static const layout_info_t layouts[KB_LAYOUT_COUNT] = {
 							  "\xd0\xa6\xd0\xa7\xd0\xa8\xd0\xa9",
 							  "\xd0\xac\xd0\xae\xd0\xaf"},
 							 "Ukrainian"},
+	// Vietnamese QWERTY with Unicode Telex input handled by keyboard.c.
+	[KB_LAYOUT_VIETNAMESE] = {"Ti\xe1\xba\xbfng Vi\xe1\xbb\x87t",
+							  {"qwertyuiop", "asdfghjkl", "zxcvbnm"},
+							  {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
+							  {T9_LATIN_LOWER},
+							  {T9_LATIN_UPPER},
+							  "Vietnamese"},
 };
 
 // The letters a held key offers, the way a phone keyboard does: one entry per
@@ -167,6 +174,8 @@ static const struct {
 	{"A", "\xc3\x80\xc3\x81\xc3\x82\xc3\x84\xc3\x86\xc3\x83\xc3\x85\xc4\x80\xc4\x84"}, // À Á Â Ä Æ Ã Å Ā Ą
 	{"c", "\xc3\xa7\xc4\x87\xc4\x8d"},												   // ç ć č
 	{"C", "\xc3\x87\xc4\x86\xc4\x8c"},												   // Ç Ć Č
+	{"d", "\xc4\x91"},																   // đ
+	{"D", "\xc4\x90"},																   // Đ
 	{"e", "\xc3\xa8\xc3\xa9\xc3\xaa\xc3\xab\xc4\x93\xc4\x97\xc4\x99"},				   // è é ê ë ē ė ę
 	{"E", "\xc3\x88\xc3\x89\xc3\x8a\xc3\x8b\xc4\x92\xc4\x96\xc4\x98"},				   // È É Ê Ë Ē Ė Ę
 	{"i", "\xc3\xac\xc3\xad\xc3\xae\xc3\xaf\xc4\xab\xc4\xaf"},						   // ì í î ï ī į
@@ -175,12 +184,12 @@ static const struct {
 	{"L", "\xc5\x81"},																   // Ł
 	{"n", "\xc3\xb1\xc5\x84"},														   // ñ ń
 	{"N", "\xc3\x91\xc5\x83"},														   // Ñ Ń
-	{"o", "\xc3\xb2\xc3\xb3\xc3\xb4\xc3\xb6\xc3\xb5\xc3\xb8\xc5\x8d\xc5\x93"},		   // ò ó ô ö õ ø ō œ
-	{"O", "\xc3\x92\xc3\x93\xc3\x94\xc3\x96\xc3\x95\xc3\x98\xc5\x8c\xc5\x92"},		   // Ò Ó Ô Ö Õ Ø Ō Œ
+	{"o", "\xc3\xb2\xc3\xb3\xc3\xb4\xc6\xa1\xc3\xb6\xc3\xb5\xc3\xb8\xc5\x8d\xc5\x93"}, // ò ó ô ơ ö õ ø ō œ
+	{"O", "\xc3\x92\xc3\x93\xc3\x94\xc6\xa0\xc3\x96\xc3\x95\xc3\x98\xc5\x8c\xc5\x92"}, // Ò Ó Ô Ơ Ö Õ Ø Ō Œ
 	{"s", "\xc3\x9f\xc5\x9b\xc5\xa1"},												   // ß ś š
 	{"S", "\xc5\x9a\xc5\xa0"},														   // Ś Š
-	{"u", "\xc3\xb9\xc3\xba\xc3\xbb\xc3\xbc\xc5\xab"},								   // ù ú û ü ū
-	{"U", "\xc3\x99\xc3\x9a\xc3\x9b\xc3\x9c\xc5\xaa"},								   // Ù Ú Û Ü Ū
+	{"u", "\xc3\xb9\xc3\xba\xc3\xbb\xc6\xb0\xc3\xbc\xc5\xab"},						   // ù ú û ư ü ū
+	{"U", "\xc3\x99\xc3\x9a\xc3\x9b\xc6\xaf\xc3\x9c\xc5\xaa"},						   // Ù Ú Û Ư Ü Ū
 	{"y", "\xc3\xbf\xc3\xbd"},														   // ÿ ý
 	{"Y", "\xc5\xb8\xc3\x9d"},														   // Ÿ Ý
 	{"z", "\xc5\xbe\xc5\xba\xc5\xbc"},												   // ž ź ż
@@ -194,8 +203,9 @@ static const struct {
 };
 
 // The config file keeps names, not indices.
-static const char *const layout_keys[KB_LAYOUT_COUNT] = {"english", "italian", "german",     "spanish",   "french",
-														 "russian", "dutch",   "polish",     "portuguese", "ukrainian"};
+static const char *const layout_keys[KB_LAYOUT_COUNT] = {"english", "italian",    "german",    "spanish",
+														 "french",  "russian",    "dutch",     "polish",
+														 "portuguese", "ukrainian", "vietnamese"};
 
 static uint8_t in_use[KB_LAYOUT_COUNT];
 static uint8_t in_use_n;
@@ -424,7 +434,7 @@ static void load(void) {
 }
 
 static void save(void) {
-	char text[KB_LAYOUT_COUNT * 12];
+	char text[KB_LAYOUT_COUNT * 16];
 
 	for (int list = 0; list < 2; list++) {
 		const uint8_t *items = list ? others : in_use;
