@@ -2483,7 +2483,7 @@ static void lyrics_header_sync(bool full) {
 		return;
 	}
 	bool show = full && lyrics_now;
-	lv_obj_set_hidden(lyrics_find_btn, !show);
+	lv_obj_set_hidden(lyrics_find_btn, !show || !addons_enabled("lyrics"));
 	lv_obj_set_hidden(lyrics_size_btn, !show);
 	lv_obj_set_hidden(lyrics_offset_btn, !show || !lyrics_cur.synced);
 	if (!show) {
@@ -2624,7 +2624,7 @@ static void lyrics_commit(bool on) {
 	lyrics_wanted = on;
 	device_state_t state;
 	device_state_get(&state);
-	lyrics_allowed = addons_enabled("lyrics") && on && playing_local_file(&state);
+	lyrics_allowed = on && playing_local_file(&state);
 	lyrics_now = lyrics_allowed && lyrics_has_words();
 	if (lyrics_now) {
 		lyrics_slide_to(LYRICS_FULL);
@@ -3120,7 +3120,7 @@ static void lyrics_drag_cb(lv_event_t *e) {
 		engaged = false;
 		bool far = LV_ABS(dx) > cover_box_w / LYRICS_COMMIT_FRACTION;
 		if (asking) {
-			if (far) {
+			if (far && addons_enabled("lyrics")) {
 				lyrics_search_begin(true);
 			}
 		} else {
@@ -4972,7 +4972,7 @@ static void update_layout(const device_state_t *state) {
 	layout_sticker_now = sticker;
 	layout_alt_now = alt;
 	layout_wave_now = wave;
-	lyrics_allowed = addons_enabled("lyrics") && lyrics;
+	lyrics_allowed = lyrics;
 	// Up only with words for this very file; while they are still being read,
 	// as they were, so a track change does not take the page down and up again.
 	bool same_file = strcmp(state->current_file, lyrics_path) == 0;
