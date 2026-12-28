@@ -143,6 +143,11 @@ static lv_color_t home_tinted_ink(void) {
 
 bool main_menu_hide_heading(void) { return config_get_bool("ui", "main_menu_hide_heading", false); }
 static bool home_header_shown(void) { return !theme_is_oled() && !main_menu_hide_heading(); }
+static bool home_note_shown(void) { return home_header_shown() && !theme_is_liquid_glass(); }
+static int home_header_height(void) {
+	if (!home_header_shown()) return 0;
+	return theme_is_liquid_glass() ? 38 : HOME_HEADER_HEIGHT;
+}
 
 bool main_menu_icons_only(void) { return config_get_bool("ui", "main_menu_icons_only", false); }
 int main_menu_icon_scale(void) {
@@ -301,7 +306,7 @@ static void main_menu_layout_tokyo_home(bool force) {
 	lv_obj_set_height(mini_player_subtitle, line_height);
 
 	int bottom = (int)menu_cfg->padding + footer_height + 1;
-	int top = (int)menu_cfg->top_bar_height + (home_header_shown() ? HOME_HEADER_HEIGHT : 0);
+	int top = (int)menu_cfg->top_bar_height + home_header_height();
 	gridpage_set_layout(menu_grid, menu_cfg, top, bottom, menu_cfg->padding, 6, 2, 3);
 	main_menu_refresh_tiles();
 }
@@ -446,8 +451,9 @@ static void main_menu_refresh_theme(void) {
 	bool prototype_layout = compact && tokyo;
 
 	if (prototype_layout) {
+		lv_label_set_text(home_title, theme_is_liquid_glass() ? "TempoTec V1" : "Sonix Player");
 		lv_obj_set_hidden(home_header, !home_header_shown());
-		lv_obj_set_hidden(home_note, !home_header_shown());
+		lv_obj_set_hidden(home_note, !home_note_shown());
 		// "Your music, ready when you are." follows the accent under Liquid
 		// Glass + Dynamic tint, like the live artist line; dim otherwise.
 		lv_obj_set_style_text_color(home_note, home_tinted_ink(), 0);

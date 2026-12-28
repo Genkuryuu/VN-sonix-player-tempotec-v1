@@ -336,7 +336,7 @@ bool theme_color_is_light(lv_color_t c) {
 
 // The selected preset is kept apart from `active` because dynamic tint points
 // `active` at a derived copy rather than at any of the five presets.
-static theme_kind_t selected_kind = THEME_KIND_DARK;
+static theme_kind_t selected_kind = THEME_KIND_LIQUID_GLASS;
 
 static theme_palette_t *selected_palette(void) {
 	switch (selected_kind) {
@@ -789,8 +789,10 @@ static void select_active(void) {
 		if (selected_kind == THEME_KIND_CUSTOM) custom_accent = palette_custom.accent;
 	} else if (saved_theme && strcmp(saved_theme, "dark") == 0) {
 		selected_kind = THEME_KIND_DARK;
-	} else {
+	} else if (config_get("ui", "dark_theme", NULL) != NULL) {
 		selected_kind = config_get_bool("ui", "dark_theme", true) ? THEME_KIND_DARK : THEME_KIND_LIGHT;
+	} else {
+		selected_kind = THEME_KIND_LIQUID_GLASS;
 	}
 
 	// The accent slot is shared across themes; slot zero resolves to each new
