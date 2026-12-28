@@ -111,6 +111,7 @@ static bool addon_is_default_on(const char *id) {
 	if (strcmp(id, "jellyfin") == 0) return true;
 	if (strcmp(id, "soundcloud") == 0) return true;
 	if (strcmp(id, "ytmusic") == 0) return true;
+	if (strcmp(id, "lyrics") == 0) return true;
 	if (strcmp(id, "eq") == 0) return true;
 	if (strcmp(id, "peq") == 0) return true;
 	if (strcmp(id, "mseb") == 0) return true;
