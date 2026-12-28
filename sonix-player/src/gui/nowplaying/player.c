@@ -1028,6 +1028,9 @@ static void paint_play_button(void) {
 					 album_tinted);
 }
 
+static bool glass_artwork_playing;
+static void glass_artwork_rebuild(void);
+
 static void apply_playback_status(audio_status_t status) {
 	bool playing = (status == AUDIO_STATUS_PLAYING);
 
@@ -1067,6 +1070,14 @@ static void apply_playback_status(audio_status_t status) {
 	// The status bar shows the same state, and told here rather than left to
 	// wait for its own five-second poll.
 	topbar_refresh_playback();
+
+	// Blurred artwork background only stays active while music is playing
+	// (or bridging a track change); pausing or stopping restores the wallpaper.
+	bool want_artwork = playing || (status == AUDIO_STATUS_STOPPED && settling);
+	if (want_artwork != glass_artwork_playing) {
+		glass_artwork_playing = want_artwork;
+		glass_artwork_rebuild();
+	}
 
 	// Every route into and out of playing comes through here -- the button, the
 	// side keys, the end of a track, a remote, the poll putting the screen back
@@ -3379,7 +3390,8 @@ static int glass_artwork_last_glass = -1;
 static void glass_artwork_arrived(void *user) {
 	glass_artwork_job_t *job = user;
 	if (job->generation == glass_artwork_generation && job->out.pixels &&
-		glassbg_artwork_enabled() && theme_is_liquid_glass()) {
+		glassbg_artwork_enabled() && theme_is_liquid_glass() &&
+		(glass_artwork_playing || audio_get_status() == AUDIO_STATUS_PLAYING)) {
 		// Ownership of the buffer moves to glassbg; the descriptor it builds
 		// points at the same pixels, so nothing here is freed.
 		glassbg_install_artwork(job->out.pixels, job->w, job->h);
@@ -3405,7 +3417,8 @@ static void *glass_artwork_worker(void *arg) {
 // theme changes -- not on a dim drag, which leaves the picture itself alone.
 static void glass_artwork_rebuild(void) {
 	glass_artwork_generation++;
-	if (!glassbg_artwork_enabled() || !theme_is_liquid_glass() || !current_cover.pixels) {
+	if (!glassbg_artwork_enabled() || !theme_is_liquid_glass() || !current_cover.pixels ||
+		(!glass_artwork_playing && audio_get_status() != AUDIO_STATUS_PLAYING)) {
 		glassbg_clear_artwork();
 		return;
 	}
