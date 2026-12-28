@@ -16,13 +16,13 @@
 </h3>
 
 <p align="center">
-  <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/commits/main"><img src="https://img.shields.io/github/last-commit/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=cập%20nhật&amp;labelColor=302d41&amp;color=8bd5ca" alt="Cập nhật mới nhất"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=giấy%20phép&amp;labelColor=302d41&amp;color=ee99a0" alt="Giấy phép GPL-3.0"></a>
+  <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/commits/main"><img src="https://img.shields.io/github/last-commit/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=c%E1%BA%ADp%20nh%E1%BA%ADt&amp;labelColor=302d41&amp;color=8bd5ca" alt="Cập nhật mới nhất"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=gi%E1%BA%A5y%20ph%C3%A9p&amp;labelColor=302d41&amp;color=ee99a0" alt="Giấy phép GPL-3.0"></a>
   <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/actions"><img src="https://img.shields.io/github/actions/workflow/status/Genkuryuu/VN-sonix-player-tempotec-v1/build-tempotec-v1.yml?style=for-the-badge&amp;logo=githubactions&amp;logoColor=d9e0ee&amp;label=build%20v1.upt&amp;labelColor=302d41&amp;color=a6e3a1" alt="Trạng thái build firmware"></a>
   <br>
   <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/stargazers"><img src="https://img.shields.io/github/stars/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=stars&amp;labelColor=302d41&amp;color=c6a0f6" alt="GitHub stars"></a>
-  <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/issues"><img src="https://img.shields.io/github/issues/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=báo%20lỗi&amp;labelColor=302d41&amp;color=f4dbd6" alt="Báo lỗi"></a>
-  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/emulator/"><img src="https://img.shields.io/badge/web%20emulator-trải%20nghiệm%20ngay-91d7e3?style=for-the-badge&amp;logo=githubpages&amp;logoColor=d9e0ee&amp;labelColor=302d41" alt="Trình giả lập TempoTec V1"></a>
+  <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/issues"><img src="https://img.shields.io/github/issues/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=b%C3%A1o%20l%E1%BB%97i&amp;labelColor=302d41&amp;color=f4dbd6" alt="Báo lỗi"></a>
+  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/emulator/"><img src="https://img.shields.io/badge/web%20emulator-tr%E1%BA%A3i%20nghi%E1%BB%87m%20ngay-91d7e3?style=for-the-badge&amp;logo=githubpages&amp;logoColor=d9e0ee&amp;labelColor=302d41" alt="Trình giả lập TempoTec V1"></a>
 </p>
 
 ---
