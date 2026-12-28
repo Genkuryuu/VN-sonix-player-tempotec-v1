@@ -322,17 +322,6 @@ static void back_underlay_destroy(void) {
 static void back_underlay_build(void) {
 	back_underlay_destroy();
 
-	back_underlay = lv_obj_create(lv_layer_bottom());
-	lv_obj_set_size(back_underlay, lv_pct(100), lv_pct(100));
-	lv_obj_set_pos(back_underlay, 0, 0);
-	lv_obj_set_style_bg_color(back_underlay, theme()->screen_bg, 0);
-	lv_obj_set_style_bg_opa(back_underlay, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(back_underlay, 0, 0);
-	lv_obj_set_style_radius(back_underlay, 0, 0);
-	lv_obj_set_style_pad_all(back_underlay, 0, 0);
-	lv_obj_set_scrollable(back_underlay, false);
-	lv_obj_set_clickable(back_underlay, false);
-
 	lv_obj_t *target = NULL;
 	bool going_to_player = false;
 	if (lv_screen_active() == browser_screen && browser_can_go_up()) {
@@ -359,12 +348,28 @@ static void back_underlay_build(void) {
 		target = main_menu_screen;
 	}
 
+	// Under Liquid Glass, the wallpaper lives on lv_layer_bottom() behind every
+	// transparent screen. Keep back_underlay transparent and capture the parked
+	// screen in ARGB8888 so transparency never flashes black mid-swipe.
+	bool keep_glass = theme_is_liquid_glass() && target != registered_home_screen && !going_to_player;
+
+	back_underlay = lv_obj_create(lv_layer_bottom());
+	lv_obj_set_size(back_underlay, lv_pct(100), lv_pct(100));
+	lv_obj_set_pos(back_underlay, 0, 0);
+	lv_obj_set_style_bg_color(back_underlay, theme()->screen_bg, 0);
+	lv_obj_set_style_bg_opa(back_underlay, keep_glass ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+	lv_obj_set_style_border_width(back_underlay, 0, 0);
+	lv_obj_set_style_radius(back_underlay, 0, 0);
+	lv_obj_set_style_pad_all(back_underlay, 0, 0);
+	lv_obj_set_scrollable(back_underlay, false);
+	lv_obj_set_clickable(back_underlay, false);
+
 	if (target) {
 		bool was_hidden = lv_obj_is_hidden(target);
 		if (was_hidden) {
 			lv_obj_set_hidden(target, false);
 		}
-		back_snapshot = lv_snapshot_take(target, LV_COLOR_FORMAT_RGB565);
+		back_snapshot = lv_snapshot_take(target, keep_glass ? LV_COLOR_FORMAT_ARGB8888 : LV_COLOR_FORMAT_RGB565);
 		if (was_hidden) {
 			lv_obj_set_hidden(target, true);
 		}
@@ -372,6 +377,9 @@ static void back_underlay_build(void) {
 			lv_obj_t *img = lv_image_create(back_underlay);
 			lv_image_set_src(img, back_snapshot);
 			lv_obj_set_pos(img, 0, 0);
+			if (keep_glass) {
+				lv_obj_set_style_image_opa(img, LV_OPA_70, 0);
+			}
 		}
 	}
 
@@ -398,15 +406,19 @@ static void back_underlay_build(void) {
 	}
 
 	// The iOS dimming: the parked page sits in shadow until it comes forward.
-	lv_obj_t *veil = lv_obj_create(back_underlay);
-	lv_obj_set_size(veil, lv_pct(100), lv_pct(100));
-	lv_obj_set_pos(veil, 0, 0);
-	lv_obj_set_style_bg_color(veil, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(veil, LV_OPA_30, 0);
-	lv_obj_set_style_border_width(veil, 0, 0);
-	lv_obj_set_style_radius(veil, 0, 0);
-	lv_obj_set_scrollable(veil, false);
-	lv_obj_set_clickable(veil, false);
+	// In Liquid Glass, the snapshot itself is dimmed above instead of laying a
+	// dark veil over the shared glass wallpaper.
+	if (!keep_glass) {
+		lv_obj_t *veil = lv_obj_create(back_underlay);
+		lv_obj_set_size(veil, lv_pct(100), lv_pct(100));
+		lv_obj_set_pos(veil, 0, 0);
+		lv_obj_set_style_bg_color(veil, lv_color_black(), 0);
+		lv_obj_set_style_bg_opa(veil, LV_OPA_30, 0);
+		lv_obj_set_style_border_width(veil, 0, 0);
+		lv_obj_set_style_radius(veil, 0, 0);
+		lv_obj_set_scrollable(veil, false);
+		lv_obj_set_clickable(veil, false);
+	}
 }
 
 static void back_anim_exec_cb(void *var, int32_t v) {

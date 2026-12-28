@@ -14,6 +14,7 @@
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/glassbg.h"
 #include "src/gui/shell/glasswallpaper.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
@@ -101,10 +102,23 @@ static int last_clock_key = -1;
 static lv_color32_t analog_pixels[ANALOG_SZ * ANALOG_SZ];
 static lv_image_dsc_t analog_dsc;
 
-// Swipe tracking on homescreen_screen
+// Swipe & directional slide-in animation state on homescreen_screen
+#define HS_DRAG_ENGAGE_PX 10
+#define HS_SLIDE_ANIM_MS 180
+
+enum {
+	HS_DRAG_NONE = 0,
+	HS_DRAG_UP = 1,
+	HS_DRAG_LEFT = 2,
+};
+
 static bool hs_tracking;
 static bool hs_swipe_consumed;
+static int hs_drag_mode;
+static bool hs_slide_anim_running;
 static lv_point_t hs_swipe_start;
+static lv_obj_t *hs_slide_panel;
+static lv_draw_buf_t *hs_menu_snap;
 
 // Settings page widgets
 static lv_obj_t *set_enable_sw;
@@ -728,8 +742,110 @@ static void hs_screen_loaded_cb(lv_event_t *e) {
 }
 
 // ---------------------------------------------------------------------------
-// Button-free swipe gestures on homescreen_screen (Swipe Up or Swipe Left -> Main Menu)
+// Button-free directional drag & slide animation on homescreen_screen
+//   - Swipe Up   -> Main Menu slides up from bottom (follows finger)
+//   - Swipe Left -> Main Menu slides in leftward (follows finger)
+// Preserves Liquid Glass transparency during the slide with zero black flash.
 // ---------------------------------------------------------------------------
+
+static void hs_slide_cleanup(void) {
+	if (hs_slide_panel) {
+		lv_obj_delete(hs_slide_panel);
+		hs_slide_panel = NULL;
+	}
+	if (hs_menu_snap) {
+		lv_draw_buf_destroy(hs_menu_snap);
+		hs_menu_snap = NULL;
+	}
+}
+
+static bool hs_slide_build(void) {
+	hs_slide_cleanup();
+	if (!main_menu_screen) {
+		return false;
+	}
+
+	bool glass = theme_is_liquid_glass();
+	lv_obj_update_layout(main_menu_screen);
+	hs_menu_snap = lv_snapshot_take(main_menu_screen, glass ? LV_COLOR_FORMAT_ARGB8888 : LV_COLOR_FORMAT_RGB565);
+	if (!hs_menu_snap) {
+		return false;
+	}
+
+	hs_slide_panel = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(hs_slide_panel);
+	lv_obj_set_size(hs_slide_panel, panel_w, panel_h);
+	lv_obj_set_scrollable(hs_slide_panel, false);
+	lv_obj_set_clickable(hs_slide_panel, false);
+	lv_obj_set_style_bg_color(hs_slide_panel, theme()->screen_bg, 0);
+	lv_obj_set_style_bg_opa(hs_slide_panel, LV_OPA_COVER, 0);
+	// Keep below topbar so status bar stays crisp on top during the slide
+	lv_obj_move_to_index(hs_slide_panel, 0);
+
+	if (glass) {
+		const lv_image_dsc_t *src = glassbg_source();
+		if (src && src->header.w > 0 && src->header.h > 0) {
+			lv_obj_t *bg = lv_image_create(hs_slide_panel);
+			lv_obj_set_pos(bg, 0, 0);
+			lv_obj_set_size(bg, panel_w, panel_h);
+			lv_image_set_src(bg, src);
+			uint32_t sx = (uint32_t)(LV_SCALE_NONE * panel_w / (int)src->header.w);
+			uint32_t sy = (uint32_t)(LV_SCALE_NONE * panel_h / (int)src->header.h);
+			lv_image_set_scale(bg, sx > sy ? sx : sy);
+			lv_image_set_inner_align(bg, LV_IMAGE_ALIGN_CENTER);
+			lv_obj_set_style_image_recolor(bg, lv_color_black(), 0);
+			lv_obj_set_style_image_recolor_opa(bg, glassbg_dim_opa(), 0);
+			lv_obj_set_clickable(bg, false);
+		}
+	}
+
+	lv_obj_t *img = lv_image_create(hs_slide_panel);
+	lv_image_set_src(img, hs_menu_snap);
+	lv_obj_set_pos(img, 0, 0);
+	lv_obj_set_clickable(img, false);
+	return true;
+}
+
+static void hs_slide_exec_x(void *var, int32_t v) {
+	lv_obj_set_x((lv_obj_t *)var, v);
+}
+
+static void hs_slide_exec_y(void *var, int32_t v) {
+	lv_obj_set_y((lv_obj_t *)var, v);
+}
+
+static void hs_slide_commit_done(lv_anim_t *a) {
+	(void)a;
+	switch_screen(main_menu_screen);
+	hs_slide_cleanup();
+	hs_slide_anim_running = false;
+}
+
+static void hs_slide_cancel_done(lv_anim_t *a) {
+	(void)a;
+	hs_slide_cleanup();
+	hs_slide_anim_running = false;
+}
+
+static void hs_slide_finish(int mode, int from, int to, bool commit) {
+	if (!hs_slide_panel) {
+		hs_slide_anim_running = false;
+		if (commit) {
+			switch_screen(main_menu_screen);
+		}
+		return;
+	}
+	hs_slide_anim_running = true;
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, hs_slide_panel);
+	lv_anim_set_exec_cb(&a, mode == HS_DRAG_UP ? hs_slide_exec_y : hs_slide_exec_x);
+	lv_anim_set_values(&a, from, to);
+	lv_anim_set_duration(&a, HS_SLIDE_ANIM_MS);
+	lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+	lv_anim_set_completed_cb(&a, commit ? hs_slide_commit_done : hs_slide_cancel_done);
+	lv_anim_start(&a);
+}
 
 static void hs_swipe_cb(lv_event_t *e) {
 	lv_event_code_t code = lv_event_get_code(e);
@@ -737,7 +853,7 @@ static void hs_swipe_cb(lv_event_t *e) {
 	if (!indev) return;
 
 	if (code == LV_EVENT_PRESSED) {
-		if (player_sheet_is_open()) {
+		if (hs_slide_anim_running || player_sheet_is_open()) {
 			hs_tracking = false;
 			return;
 		}
@@ -748,24 +864,83 @@ static void hs_swipe_cb(lv_event_t *e) {
 			return;
 		}
 		hs_tracking = true;
+		hs_drag_mode = HS_DRAG_NONE;
 		hs_swipe_consumed = false;
 		return;
 	}
 
 	if (!hs_tracking) return;
 
+	lv_point_t pt;
+	lv_indev_get_point(indev, &pt);
+	int dx = pt.x - hs_swipe_start.x;
+	int dy = pt.y - hs_swipe_start.y;
+
+	if (code == LV_EVENT_PRESSING) {
+		if (hs_drag_mode == HS_DRAG_NONE) {
+			if (dy <= -HS_DRAG_ENGAGE_PX && -dy >= LV_ABS(dx)) {
+				hs_drag_mode = HS_DRAG_UP;
+			} else if (dx <= -HS_DRAG_ENGAGE_PX && -dx > LV_ABS(dy)) {
+				hs_drag_mode = HS_DRAG_LEFT;
+			} else if (dy >= HS_DRAG_ENGAGE_PX * 2 || dx >= HS_DRAG_ENGAGE_PX * 2) {
+				hs_tracking = false;
+				return;
+			} else {
+				return;
+			}
+			hs_swipe_consumed = true;
+			if (!hs_slide_build()) {
+				hs_drag_mode = HS_DRAG_NONE;
+				hs_tracking = false;
+				return;
+			}
+		}
+		if (hs_slide_panel) {
+			if (hs_drag_mode == HS_DRAG_UP) {
+				lv_obj_set_pos(hs_slide_panel, 0, clamp_int(panel_h + dy, 0, panel_h));
+			} else if (hs_drag_mode == HS_DRAG_LEFT) {
+				lv_obj_set_pos(hs_slide_panel, clamp_int(panel_w + dx, 0, panel_w), 0);
+			}
+		}
+		return;
+	}
+
 	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
 		hs_tracking = false;
-		if (code != LV_EVENT_RELEASED) return;
-		lv_point_t pt;
-		lv_indev_get_point(indev, &pt);
-		int dx = pt.x - hs_swipe_start.x;
-		int dy = pt.y - hs_swipe_start.y;
-		bool swipe_up = (dy <= -HS_SWIPE_MIN_PX && -dy >= LV_ABS(dx));
-		bool swipe_left = (dx <= -HS_SWIPE_MIN_PX && -dx > LV_ABS(dy));
-		if (swipe_up || swipe_left) {
-			hs_swipe_consumed = true;
-			switch_screen(main_menu_screen);
+		int mode = hs_drag_mode;
+		hs_drag_mode = HS_DRAG_NONE;
+
+		if (mode == HS_DRAG_NONE) {
+			if (code == LV_EVENT_RELEASED) {
+				bool fast_up = (dy <= -HS_SWIPE_MIN_PX && -dy >= LV_ABS(dx));
+				bool fast_left = (dx <= -HS_SWIPE_MIN_PX && -dx > LV_ABS(dy));
+				if (fast_up || fast_left) {
+					hs_swipe_consumed = true;
+					int fm = fast_up ? HS_DRAG_UP : HS_DRAG_LEFT;
+					if (hs_slide_build()) {
+						if (fm == HS_DRAG_UP) {
+							lv_obj_set_pos(hs_slide_panel, 0, panel_h);
+							hs_slide_finish(HS_DRAG_UP, panel_h, 0, true);
+						} else {
+							lv_obj_set_pos(hs_slide_panel, panel_w, 0);
+							hs_slide_finish(HS_DRAG_LEFT, panel_w, 0, true);
+						}
+					} else {
+						switch_screen(main_menu_screen);
+					}
+				}
+			}
+			return;
+		}
+
+		if (mode == HS_DRAG_UP) {
+			int cur = clamp_int(panel_h + dy, 0, panel_h);
+			bool commit = (code == LV_EVENT_RELEASED) && (-dy > panel_h / 5);
+			hs_slide_finish(HS_DRAG_UP, cur, commit ? 0 : panel_h, commit);
+		} else {
+			int cur = clamp_int(panel_w + dx, 0, panel_w);
+			bool commit = (code == LV_EVENT_RELEASED) && (-dx > panel_w / 5);
+			hs_slide_finish(HS_DRAG_LEFT, cur, commit ? 0 : panel_w, commit);
 		}
 	}
 }
@@ -1486,8 +1661,9 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_style_radius(cue, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_clickable(cue, false);
 
-	// Attach swipe-up and swipe-left -> main_menu_screen
+	// Attach swipe-up and swipe-left -> main_menu_screen (with live finger tracking)
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESSING, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESS_LOST, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
