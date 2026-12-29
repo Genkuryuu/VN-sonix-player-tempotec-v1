@@ -1,7 +1,3 @@
-![VN-sonix-tempotec-v1 — Firmware tùy biến cho TempoTec Variations V1](screenshots/readme-banner.gif)
-
----
-
 <h1 align="center">VN-sonix-tempotec-v1</h1>
 
 <p align="center">
@@ -41,7 +37,7 @@ Từ nền tảng vốn đã cực kỳ mạnh mẽ của `mr-f0xx`, **VN-sonix-
 
 - [Điểm mới trên VN-sonix-tempotec-v1](#diem-moi-tren-vn-sonix-tempotec-v1)
 - [Thiết bị hỗ trợ](#thiet-bi-ho-tro)
-- [Bộ sưu tập giao diện](#bo-suu-tap-giao-dien)
+- [Giao diện Liquid Glass](#bo-suu-tap-giao-dien)
 - [Tính năng kế thừa từ mr-f0xx & Sonix Player](#tinh-nang-ke-thua-tu-mr-f0xx--sonix-player)
 - [Cài đặt và khôi phục firmware](#cai-dat-va-khoi-phuc-firmware)
 - [Nhạc trực tuyến (Tidal, Qobuz, SoundCloud, Subsonic, Jellyfin, Podcasts)](#nhac-truc-tuyen)
@@ -62,18 +58,22 @@ Bên cạnh toàn bộ tính năng có sẵn của [mr-f0xx/sonix-player-tempote
 - ⌨️ **Bàn phím gõ tiếng Việt Unicode (kiểu gõ Telex):**
   - Tích hợp sẵn bố cục bàn phím **`Tiếng Việt`** cùng bộ gõ **Telex chuẩn Unicode dựng sẵn (NFC)** viết bằng C thuần, tối ưu cho màn hình cảm ứng 240×320: hỗ trợ đầy đủ nguyên âm (`aa → â`, `aw → ă`, `ee → ê`, `oo → ô`, `ow → ơ`, `uw → ư`, `dd → đ`), 5 dấu thanh (`s/f/r/x/j`), xóa dấu (`z`), giữ chữ hoa/thường và tự động tắt bộ gõ khi nhập mật khẩu.
 - 📱 **Màn hình chính kiểu điện thoại (Home Screen) điều khiển bằng cử chỉ:**
-  - Giao diện màn hình chính với hình nền toàn màn hình, đồng hồ lớn và thanh phát nhạc thu nhỏ (tùy chọn), hoàn toàn **không có nút bấm thừa**.
+  - Giao diện màn hình chính với hình nền toàn màn hình, **Widget đồng hồ kính mờ phân tầng (50% trong suốt, viền trắng 1px & đường kẻ ngăn)** hiển thị đầy đủ **thứ, ngày, tháng, năm** (ví dụ `Thứ Ba, 29/12/2026`), cùng thanh phát nhạc thu nhỏ có hiệu ứng chữ chạy (tùy chọn), hoàn toàn **không có nút bấm thừa**.
   - **Cử chỉ mượt mà bám theo ngón tay:** Vuốt lên hoặc vuốt sang trái từ Màn hình chính để vào Menu chính (hiệu ứng trượt đúng theo hướng vuốt); vuốt sang phải từ Menu chính để quay về Màn hình chính.
-  - Mục cài đặt riêng **Cài đặt → Màn hình chính** cho phép:
-    - Bật/tắt Màn hình chính và thanh phát nhạc thu nhỏ.
-    - Chọn **3 kiểu đồng hồ**: **Kiểu A** (hiện đại nằm ngang), **Kiểu B** (2 dòng cỡ lớn phối màu), **Kiểu C** (mặt đồng hồ kim cổ điển vẽ ARGB8888 kèm giờ số).
-    - **Chọn ảnh nền trực tiếp từ thẻ nhớ microSD:** Duyệt toàn bộ thư mục trên thẻ để chọn ảnh JPG/PNG bất kỳ.
-    - **Trình Cắt & thu phóng (Crop & Resize) trực tiếp trên máy:** Kéo di chuyển khung ảnh, phóng to 100%–300%, chuyển chế độ *Lấp đầy* / *Vừa khung* kèm lưới căn bố cục 3×3 trước khi lưu.
-- 🫧 **Giao diện Liquid Glass làm mặc định & nâng cấp thẩm mỹ:**
-  - Đặt **Liquid Glass** làm giao diện mặc định ngay sau khi cài mới firmware (vẫn hỗ trợ chuyển đổi tự do sang Tối, Sáng, Tokyo Night, Amber on Black, OLED hoặc giao diện tùy chỉnh `.ini`).
-  - **Đồng bộ hình nền xuyên kính:** Ảnh nền đã cắt từ Màn hình chính tự động hiển thị xuyên qua lớp kính mờ Liquid Glass trên toàn bộ Menu chính và các trang Cài đặt (kể cả sau khi khởi động lại).
-  - Tinh gọn tiêu đề Menu chính ở giao diện Liquid Glass thành **`TempoTec V1`**, bỏ dòng slogan phía dưới để các ô chức năng thoáng và cân đối hơn.
-  - Khắc phục hiện tượng nháy đen nền khi vuốt quay lại giữa các màn hình ở chế độ trong suốt Liquid Glass.
+  - Mục **Cài đặt → Màn hình chính** gồm 4 tùy chọn trực quan: **Bật màn hình chính**, **Widget đồng hồ** (bật/tắt khung đồng hồ để khoe trọn ảnh nền khi cần), **Kiểu đồng hồ** (**Kiểu A** chữ trắng đậm kèm đổ bóng nhẹ trong thẻ kính phân tầng, **Kiểu B** 2 dòng giờ/phút phối màu + ngày tháng năm màu trắng, **Kiểu C** mặt đồng hồ kim màu trắng trên nền kính mờ + thẻ kính giờ/ngày/năm) và **Thanh Đang phát**. Màn hình chính tự động dùng chung hình nền đã thiết lập tại **Cài đặt → Hiển thị**.
+- 🫧 **Giao diện Liquid Glass làm mặc định, hệ thống hình nền hợp nhất & tối ưu hiển thị 240×320:**
+  - Đặt **Liquid Glass** làm giao diện mặc định ngay sau khi cài mới firmware (vẫn hỗ trợ chuyển đổi sang các giao diện khác trong phần Hiển thị).
+  - **Tăng độ đục lớp kính khói thêm 15%** giúp chữ và biểu tượng nổi bật, dễ đọc hơn trên mọi nền ảnh mà vẫn giữ hiệu ứng kính mờ hiện đại.
+  - **Hệ thống Hình nền & Cắt ảnh hợp nhất tại Cài đặt → Hiển thị:**
+    - Duyệt toàn bộ thư mục trên thẻ microSD để chọn ảnh JPG/PNG bất kỳ làm hình nền.
+    - Trình **Cắt ảnh (Crop & Resize)** trực tiếp trên máy: kéo di chuyển khung ảnh, phóng to 100%–300%, chuyển chế độ *Lấp đầy* / *Vừa khung* kèm lưới căn bố cục 3×3 trước khi lưu.
+    - Đồng bộ xuyên suốt giữa **Liquid Glass** (Menu chính, các trang Cài đặt...) và **Màn hình chính** (kể cả sau khi khởi động lại).
+    - **Tự động phối hợp với "Ảnh bìa làm mờ":** Khi bật *Ảnh bìa làm mờ* và đang phát nhạc, nền tự động chuyển sang ảnh bìa album làm mờ; khi tạm dừng hoặc dừng phát nhạc, hình nền người dùng chọn sẽ tự động quay trở lại mà không xung đột.
+  - Tinh gọn tiêu đề Menu chính ở giao diện Liquid Glass thành **`TempoTec V1`**, bỏ dòng slogan phía dưới và tự động xuống 2 dòng cho ô **`Nhạc trực tuyến`** để các ô chức năng thoáng, cân đối, không bị cắt chữ.
+  - **Hiệu ứng chữ chạy mượt mà (`scrolltext`)** được bổ sung cho dòng trạng thái Wi-Fi, danh sách mạng Wi-Fi (SSID), thanh Đang phát ở Menu chính & Màn hình chính, tên tệp Hình nền và trang Giới thiệu; đồng thời tự thu nhỏ phông cho các tiêu đề hẹp (`Âm nhạc`, `Két bảo mật`).
+  - Khắc phục hiện tượng nháy đen nền khi vuốt quay lại giữa các màn hình, **tự động tắt độ trong suốt cho game Thú cưng âm nhạc**, dùng hộp thoại nền tối rõ chữ cho các game **`Snake / 2048 / Dino`** và bảo vệ bàn phím số **`Két bảo mật`** không bị sai ký tự khi chuyển đổi ngôn ngữ.
+- 🎵 **Cải thiện giao diện lời bài hát (Lyrics):**
+  - Bật sẵn mô-đun **Lời bài hát** mặc định và khắc phục dứt điểm lỗi vuốt sang giao diện lời bài hát bị trượt bật lại rồi tự hiện lại sau 1 giây.
 - ℹ️ **Thông tin phiên bản rõ ràng:**
   - Trang **Cài đặt → Hệ thống → Giới thiệu** hiển thị phiên bản hệ điều hành **`beta (GenRyuu ver.)`**, loại bỏ mã QR cho gọn và ghi rõ đầy đủ nguồn gốc các nhánh phát triển (**Jepl4r** → **Imre Ferenczi (mr-f0xx)** → **GenRyuu**).
 
@@ -103,85 +103,22 @@ Giao diện được xây dựng trên nền **LVGL 9.6** tối ưu riêng cho m
 
 <a id="bo-suu-tap-giao-dien"></a>
 
-## Bộ sưu tập giao diện
+## Giao diện Liquid Glass (Demo thực tế)
 
-Ngoài **Liquid Glass** mặc định kèm Màn hình chính ở nhánh này, firmware giữ trọn các giao diện nổi bật từ bản `mr-f0xx`. Nhấn vào từng mục để xem ảnh minh họa:
-
-<details>
-<summary><strong>Giao diện Mặc định (Dark)</strong></summary>
+Ảnh chụp màn hình thực tế độ phân giải gốc 240×320 từ bản dựng mới nhất của **VN-sonix-tempotec-v1** với giao diện **Liquid Glass** mặc định và ngôn ngữ **Tiếng Việt**:
 
 <table>
   <tr>
-    <td align="center"><a href="screenshots/main-menu.png"><img src="screenshots/main-menu.png" width="180" alt="Menu chính"></a><br><sub><b>Menu chính</b></sub></td>
-    <td align="center"><a href="screenshots/music.png"><img src="screenshots/music.png" width="180" alt="Âm nhạc"></a><br><sub><b>Âm nhạc</b></sub></td>
-    <td align="center"><a href="screenshots/more.png"><img src="screenshots/more.png" width="180" alt="Khác"></a><br><sub><b>Khác</b></sub></td>
-    <td align="center"><a href="screenshots/wireless.png"><img src="screenshots/wireless.png" width="180" alt="Không dây"></a><br><sub><b>Không dây</b></sub></td>
+    <td align="center"><a href="screenshots/vn/homescreen.jpg"><img src="screenshots/vn/homescreen.jpg" width="200" alt="Màn hình chính"></a><br><sub><b>Màn hình chính</b></sub></td>
+    <td align="center"><a href="screenshots/vn/main-menu.jpg"><img src="screenshots/vn/main-menu.jpg" width="200" alt="Menu chính (TempoTec V1)"></a><br><sub><b>Menu chính (TempoTec V1)</b></sub></td>
+    <td align="center"><a href="screenshots/vn/settings.jpg"><img src="screenshots/vn/settings.jpg" width="200" alt="Cài đặt"></a><br><sub><b>Cài đặt</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><a href="screenshots/settings.png"><img src="screenshots/settings.png" width="180" alt="Cài đặt"></a><br><sub><b>Cài đặt</b></sub></td>
-    <td align="center"><a href="screenshots/now-playing.png"><img src="screenshots/now-playing.png" width="180" alt="Đang phát"></a><br><sub><b>Đang phát</b></sub></td>
-    <td align="center"><a href="screenshots/file-browser.png"><img src="screenshots/file-browser.png" width="180" alt="Thư mục"></a><br><sub><b>Thư mục</b></sub></td>
-    <td align="center"><a href="screenshots/streaming.png"><img src="screenshots/streaming.png" width="180" alt="Nhạc trực tuyến"></a><br><sub><b>Nhạc trực tuyến</b></sub></td>
+    <td align="center"><a href="screenshots/vn/homescreen-settings.jpg"><img src="screenshots/vn/homescreen-settings.jpg" width="200" alt="Cài đặt Màn hình chính"></a><br><sub><b>Cài đặt Màn hình chính</b></sub></td>
+    <td align="center"><a href="screenshots/vn/about-version.jpg"><img src="screenshots/vn/about-version.jpg" width="200" alt="Phiên bản hệ điều hành"></a><br><sub><b>Phiên bản hệ điều hành</b></sub></td>
+    <td align="center"><a href="screenshots/vn/about-credits.jpg"><img src="screenshots/vn/about-credits.jpg" width="200" alt="Giới thiệu & nguồn gốc"></a><br><sub><b>Giới thiệu &amp; nguồn gốc</b></sub></td>
   </tr>
 </table>
-</details>
-
-<details>
-<summary><strong>Giao diện Tokyo Night</strong></summary>
-
-<table>
-  <tr>
-    <td align="center"><a href="screenshots/tokyonight/main-menu.png"><img src="screenshots/tokyonight/main-menu.png" width="180" alt="Tokyo Night Menu chính"></a><br><sub><b>Menu chính</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/music.png"><img src="screenshots/tokyonight/music.png" width="180" alt="Tokyo Night Âm nhạc"></a><br><sub><b>Âm nhạc</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/more.png"><img src="screenshots/tokyonight/more.png" width="180" alt="Tokyo Night Khác"></a><br><sub><b>Khác</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/wireless.png"><img src="screenshots/tokyonight/wireless.png" width="180" alt="Tokyo Night Không dây"></a><br><sub><b>Không dây</b></sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="screenshots/tokyonight/settings.png"><img src="screenshots/tokyonight/settings.png" width="180" alt="Tokyo Night Cài đặt"></a><br><sub><b>Cài đặt</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/now-playing.png"><img src="screenshots/tokyonight/now-playing.png" width="180" alt="Tokyo Night Đang phát"></a><br><sub><b>Đang phát</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/file-browser.png"><img src="screenshots/tokyonight/file-browser.png" width="180" alt="Tokyo Night Thư mục"></a><br><sub><b>Thư mục</b></sub></td>
-    <td align="center"><a href="screenshots/tokyonight/streaming.png"><img src="screenshots/tokyonight/streaming.png" width="180" alt="Tokyo Night Nhạc trực tuyến"></a><br><sub><b>Nhạc trực tuyến</b></sub></td>
-  </tr>
-</table>
-</details>
-
-<details>
-<summary><strong>Giao diện Amber on Black</strong></summary>
-
-<table>
-  <tr>
-    <td align="center"><a href="screenshots/ember/main-menu.png"><img src="screenshots/ember/main-menu.png" width="180" alt="Amber Menu chính"></a><br><sub><b>Menu chính</b></sub></td>
-    <td align="center"><a href="screenshots/ember/music.png"><img src="screenshots/ember/music.png" width="180" alt="Amber Âm nhạc"></a><br><sub><b>Âm nhạc</b></sub></td>
-    <td align="center"><a href="screenshots/ember/more.png"><img src="screenshots/ember/more.png" width="180" alt="Amber Khác"></a><br><sub><b>Khác</b></sub></td>
-    <td align="center"><a href="screenshots/ember/wireless.png"><img src="screenshots/ember/wireless.png" width="180" alt="Amber Không dây"></a><br><sub><b>Không dây</b></sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="screenshots/ember/settings.png"><img src="screenshots/ember/settings.png" width="180" alt="Amber Cài đặt"></a><br><sub><b>Cài đặt</b></sub></td>
-    <td align="center"><a href="screenshots/ember/now-playing.png"><img src="screenshots/ember/now-playing.png" width="180" alt="Amber Đang phát"></a><br><sub><b>Đang phát</b></sub></td>
-    <td align="center"><a href="screenshots/ember/file-browser.png"><img src="screenshots/ember/file-browser.png" width="180" alt="Amber Thư mục"></a><br><sub><b>Thư mục</b></sub></td>
-    <td align="center"><a href="screenshots/ember/streaming.png"><img src="screenshots/ember/streaming.png" width="180" alt="Amber Nhạc trực tuyến"></a><br><sub><b>Nhạc trực tuyến</b></sub></td>
-  </tr>
-</table>
-</details>
-
-<details>
-<summary><strong>Giao diện OLED</strong></summary>
-
-<table>
-  <tr>
-    <td align="center"><a href="screenshots/oled/main-menu.png"><img src="screenshots/oled/main-menu.png" width="180" alt="OLED Menu chính"></a><br><sub><b>Menu chính</b></sub></td>
-    <td align="center"><a href="screenshots/oled/music.png"><img src="screenshots/oled/music.png" width="180" alt="OLED Âm nhạc"></a><br><sub><b>Âm nhạc</b></sub></td>
-    <td align="center"><a href="screenshots/oled/more.png"><img src="screenshots/oled/more.png" width="180" alt="OLED Khác"></a><br><sub><b>Khác</b></sub></td>
-    <td align="center"><a href="screenshots/oled/wireless.png"><img src="screenshots/oled/wireless.png" width="180" alt="OLED Không dây"></a><br><sub><b>Không dây</b></sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="screenshots/oled/settings.png"><img src="screenshots/oled/settings.png" width="180" alt="OLED Cài đặt"></a><br><sub><b>Cài đặt</b></sub></td>
-    <td align="center"><a href="screenshots/oled/now-playing.png"><img src="screenshots/oled/now-playing.png" width="180" alt="OLED Đang phát"></a><br><sub><b>Đang phát</b></sub></td>
-    <td align="center"><a href="screenshots/oled/file-browser.png"><img src="screenshots/oled/file-browser.png" width="180" alt="OLED Thư mục"></a><br><sub><b>Thư mục</b></sub></td>
-    <td align="center"><a href="screenshots/oled/streaming.png"><img src="screenshots/oled/streaming.png" width="180" alt="OLED Nhạc trực tuyến"></a><br><sub><b>Nhạc trực tuyến</b></sub></td>
-  </tr>
-</table>
-</details>
 
 ---
 
@@ -211,7 +148,7 @@ Ngoài **Liquid Glass** mặc định kèm Màn hình chính ở nhánh này, fi
 2. **Nạp lên TempoTec V1:**
    - Giải nén lấy tệp **`v1.upt`** và chép vào **thư mục gốc của thẻ nhớ microSD**.
    - Trên máy TempoTec V1, vào mục **Cập nhật firmware** (Firmware Update) có sẵn trong Cài đặt để tiến hành cập nhật.
-   - Sau khi khởi động lại, máy sẽ tự động áp dụng giao diện **Liquid Glass** mặc định. Bạn có thể vào **Cài đặt → Ngôn ngữ** chọn **Tiếng Việt** và vào **Cài đặt → Màn hình chính** để tùy chọn đồng hồ & ảnh nền.
+   - Sau khi khởi động lại, máy sẽ tự động áp dụng giao diện **Liquid Glass** mặc định. Bạn có thể vào **Cài đặt → Ngôn ngữ** chọn **Tiếng Việt**, vào **Cài đặt → Hiển thị** để chọn/cắt ảnh nền và **Cài đặt → Màn hình chính** để tùy chọn kiểu đồng hồ.
 3. **Khôi phục về firmware gốc TempoTec:**
    - Chép tệp `v1.upt` gốc của hãng (kèm `v1_md5.txt`) vào thư mục gốc thẻ microSD và chạy lại trình cập nhật firmware như bước trên.
 
