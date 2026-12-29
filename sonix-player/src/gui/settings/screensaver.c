@@ -275,7 +275,16 @@ static void set_strip_height(int height) {
 	}
 }
 
-bool screensaver_is_visible(void) { return saver && !lv_obj_is_hidden(saver); }
+static bool host_mode;
+static bool (*host_lock_visible_cb)(void);
+static bool saver_shown(void) { return saver && !lv_obj_is_hidden(saver); }
+
+bool screensaver_is_visible(void) {
+	if (host_mode) {
+		return host_lock_visible_cb ? host_lock_visible_cb() : false;
+	}
+	return saver_shown();
+}
 bool screensaver_get_enabled(void) { return enabled; }
 
 bool screensaver_get_show_chevron(void) { return show_chevron; }
@@ -299,7 +308,7 @@ void screensaver_set_visualizer(bool on) {
 	visualizer_selected = on;
 	config_set_bool("screen", "screensaver_visualizer", on);
 	config_save();
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		visualizer_enable(VISUALIZER_SCREENSAVER, on && spectrum_now() && power_screen_is_on());
 		if (spectrum_now()) lv_timer_resume(spectrum_timer); else { lv_timer_pause(spectrum_timer); spectrum_reset(); }
 		refresh_content();
@@ -318,7 +327,7 @@ void screensaver_set_visualizer_fullscreen(bool fullscreen) {
 	viz_fullscreen = fullscreen;
 	config_set_bool("screen", "screensaver_viz_fullscreen", fullscreen);
 	config_save();
-	if (screensaver_is_visible()) refresh_content();
+	if (saver_shown()) refresh_content();
 }
 
 unsigned screensaver_visualizer_layers(void) { return viz_layers; }
@@ -339,7 +348,7 @@ void screensaver_set_visualizer_style(screensaver_viz_style_t chosen) {
 	if (viz_style == SCREENSAVER_VIZ_STYLE_LED) {
 		led_build();
 	}
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		spectrum_reset();
 		refresh_content();
 	}
@@ -374,7 +383,7 @@ void screensaver_set_source(screensaver_source_t chosen) {
 	} else {
 		drop_next();
 	}
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		visualizer_enable(VISUALIZER_SCREENSAVER, spectrum_now() && power_screen_is_on());
 		if (spectrum_now()) lv_timer_resume(spectrum_timer); else { lv_timer_pause(spectrum_timer); spectrum_reset(); }
 		refresh_content();
@@ -394,7 +403,7 @@ void screensaver_set_style(screensaver_style_t chosen) {
 	if (style != SCREENSAVER_STYLE_FRAMED) {
 		drop_frame();
 	}
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		refresh_content();
 	}
 }
@@ -534,7 +543,7 @@ void screensaver_set_enabled(bool on) {
 	config_set_bool("screen", "screensaver", on);
 	config_save();
 	if (!on) {
-		if (screensaver_is_visible()) {
+		if (saver_shown()) {
 			screensaver_hide(); // frees what is held on its way out
 		} else {
 			drop_next();
@@ -597,7 +606,7 @@ static void clock_timer_cb(lv_timer_t *timer) {
 	// picture already on screen, only drawn from a sharper copy.
 	bool framed_arrived = collect_frame();
 
-	if (!screensaver_is_visible()) {
+	if (!saver_shown()) {
 		refresh_clock();
 		return;
 	}
@@ -778,7 +787,7 @@ static void screensaver_refresh_theme(void) {
 	// A theme can change while this is on screen. Reapply the source-specific
 	// field immediately, so a blurred frame never survives into a palette that
 	// has one of its own.
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		refresh_content();
 	}
 }
@@ -895,6 +904,9 @@ static void refresh_content(void) {
 	bool full = fullscreen_now();
 	shown_playing = spectrum_music_playing();
 	lv_obj_set_hidden(info_strip, full);
+	if (host_mode) {
+		lv_obj_set_hidden(chevron_btn, true);
+	}
 	lv_obj_set_style_bg_opa(chevron_btn, full ? LV_OPA_60 : LV_OPA_TRANSP, 0);
 	lv_obj_set_style_image_recolor(chevron_icon, chevron_ink(), 0);
 	spectrum_layout();
@@ -1022,7 +1034,7 @@ static void refresh_content(void) {
 static void anim_y_cb(void *obj, int32_t v);
 
 void screensaver_show(void) {
-	if (!saver || !enabled || screensaver_is_visible()) {
+	if (host_mode || !saver || !enabled || saver_shown()) {
 		return;
 	}
 
@@ -1103,7 +1115,7 @@ static void slide_to(int y) {
 }
 
 bool screensaver_prepare(void) {
-	if (!saver || !enabled) {
+	if (host_mode || !saver || !enabled) {
 		return false;
 	}
 	// Called once as the panel goes dark and again as it lights up, and the two
@@ -1115,7 +1127,7 @@ bool screensaver_prepare(void) {
 	if (!waking) { visualizer_enable(VISUALIZER_SCREENSAVER, false); spectrum_reset(); }
 	else spectrum_sync();
 
-	if (screensaver_is_visible()) {
+	if (saver_shown()) {
 		collect_next();
 		if (waking) {
 			promote_next();
@@ -1132,7 +1144,7 @@ bool screensaver_prepare(void) {
 	if (!waking) {
 		request_next();
 	}
-	return screensaver_is_visible();
+	return saver_shown();
 }
 
 void screensaver_release_artwork(void) {
@@ -1166,10 +1178,79 @@ void screensaver_release_artwork(void) {
 }
 
 void screensaver_hide(void) {
-	if (!saver || !screensaver_is_visible()) {
+	if (host_mode || !saver || !saver_shown()) {
 		return;
 	}
 	slide_to(-screen_h);
+}
+
+bool screensaver_music_playing(void) {
+	return spectrum_music_playing();
+}
+
+void screensaver_attach_host(lv_obj_t *host, bool (*lock_visible_cb)(void)) {
+	host_mode = true;
+	host_lock_visible_cb = lock_visible_cb;
+	enabled = false;
+	if (!saver || !host) {
+		return;
+	}
+	lv_obj_set_parent(saver, host);
+	lv_obj_set_pos(saver, 0, 0);
+	lv_obj_set_size(saver, screen_w, screen_h);
+	lv_obj_set_clickable(saver, false);
+	if (chevron_btn) {
+		lv_obj_set_hidden(chevron_btn, true);
+	}
+	lv_obj_set_hidden(saver, true);
+}
+
+void screensaver_host_activate(bool use_viz, bool screen_on) {
+	if (!saver || !host_mode) {
+		return;
+	}
+	source = SCREENSAVER_SOURCE_ALBUM;
+	visualizer_selected = use_viz;
+	if (use_viz && viz_style == SCREENSAVER_VIZ_STYLE_LED) {
+		led_build();
+	}
+	collect_frame();
+	refresh_content();
+	if (chevron_btn) {
+		lv_obj_set_hidden(chevron_btn, true);
+	}
+	lv_obj_set_pos(saver, 0, 0);
+	lv_obj_set_hidden(saver, false);
+	if (screen_on) {
+		lv_timer_resume(clock_timer);
+	} else {
+		lv_timer_pause(clock_timer);
+	}
+	if (use_viz && screen_on) {
+		visualizer_enable(VISUALIZER_SCREENSAVER, true);
+		lv_timer_resume(spectrum_timer);
+	} else {
+		visualizer_enable(VISUALIZER_SCREENSAVER, false);
+		lv_timer_pause(spectrum_timer);
+		spectrum_reset();
+	}
+}
+
+void screensaver_host_deactivate(void) {
+	if (!saver || !host_mode) {
+		return;
+	}
+	lv_obj_set_hidden(saver, true);
+	lv_timer_pause(clock_timer);
+	lv_timer_pause(spectrum_timer);
+	visualizer_enable(VISUALIZER_SCREENSAVER, false);
+	spectrum_reset();
+	lv_image_set_src(cover_img, NULL);
+	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+	set_page_backdrop(NULL);
+	drop_image();
+	drop_next();
+	drop_frame();
 }
 
 // The swipe up, following the finger the whole way: the screensaver slides
@@ -1530,7 +1611,7 @@ static void spectrum_apply_idle(bool idle) {
 
 static void spectrum_tick(lv_timer_t *timer) {
     (void)timer;
-    if (!screensaver_is_visible() || !spectrum_now() || !power_screen_is_on()) return;
+    if (!saver_shown() || !spectrum_now() || !power_screen_is_on()) return;
     spectrum_apply_idle(!spectrum_music_playing());
     if (spectrum_idle) return;
     if (tape_now()) { tapedeck_draw(spectrum, screen_w, spectrum_h); return; }

@@ -156,4 +156,12 @@ void screensaver_release_artwork(void);
 void screensaver_hide(void);
 bool screensaver_is_visible(void);
 
+// Unified Home Screen host embedding: reparents the screensaver's artwork and
+// visualizer surface into the Home Screen container while keeping standalone
+// behavior intact when not attached (e.g. unit tests).
+void screensaver_attach_host(lv_obj_t *host, bool (*lock_visible_cb)(void));
+void screensaver_host_activate(bool use_viz, bool screen_on);
+void screensaver_host_deactivate(void);
+bool screensaver_music_playing(void);
+
 #endif /* SCREENSAVER_H */

@@ -597,7 +597,8 @@ static lv_obj_t *make_picker_slider_row(lv_obj_t *parent, const char *name, int 
 	lv_obj_t *val = lv_label_create(row);
 	lv_obj_add_style(val, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(val, compact ? &font_ui_16 : &font_ui_18, 0);
-	lv_obj_set_width(val, compact ? 36 : 48);
+	lv_obj_set_width(val, compact ? 46 : 58);
+	lv_label_set_long_mode(val, LV_LABEL_LONG_CLIP);
 	lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
 	*val_out = val;
 
@@ -621,7 +622,7 @@ static void open_color_picker_cb(lv_event_t *e) {
 	lv_obj_t *backdrop = lv_obj_create(lv_layer_top());
 	lv_obj_set_size(backdrop, lv_pct(100), lv_pct(100));
 	lv_obj_set_style_bg_color(backdrop, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(backdrop, LV_OPA_70, 0);
+	lv_obj_set_style_bg_opa(backdrop, theme_is_liquid_glass() ? LV_OPA_80 : LV_OPA_70, 0);
 	lv_obj_set_style_border_width(backdrop, 0, 0);
 	lv_obj_set_style_radius(backdrop, 0, 0);
 	lv_obj_set_style_pad_all(backdrop, 0, 0);
@@ -636,6 +637,13 @@ static void open_color_picker_cb(lv_event_t *e) {
 	lv_obj_add_style(card, &theme_style_card, 0);
 	lv_obj_set_style_radius(card, compact ? 12 : 16, 0);
 	lv_obj_set_style_border_width(card, 0, 0);
+	if (theme_is_liquid_glass()) {
+		lv_obj_set_style_bg_color(card, lv_color_make(18, 22, 34), 0);
+		lv_obj_set_style_bg_opa(card, LV_OPA_90, 0);
+		lv_obj_set_style_border_width(card, 1, 0);
+		lv_obj_set_style_border_color(card, lv_color_white(), 0);
+		lv_obj_set_style_border_opa(card, LV_OPA_30, 0);
+	}
 	lv_obj_set_style_shadow_width(card, 24, 0);
 	lv_obj_set_style_pad_all(card, compact ? 12 : 20, 0);
 	lv_obj_set_style_pad_gap(card, compact ? 10 : 16, 0);
@@ -689,8 +697,16 @@ static void open_color_picker_cb(lv_event_t *e) {
 	lv_obj_set_flex_grow(cancel_btn, 1);
 	lv_obj_set_height(cancel_btn, compact ? 34 : 44);
 	lv_obj_set_style_radius(cancel_btn, compact ? 8 : 10, 0);
-	lv_obj_set_style_bg_color(cancel_btn, theme()->surface_pressed, 0);
-	lv_obj_set_style_bg_opa(cancel_btn, LV_OPA_COVER, 0);
+	if (theme_is_liquid_glass()) {
+		lv_obj_set_style_bg_color(cancel_btn, lv_color_make(48, 54, 72), 0);
+		lv_obj_set_style_bg_opa(cancel_btn, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(cancel_btn, 1, 0);
+		lv_obj_set_style_border_color(cancel_btn, lv_color_white(), 0);
+		lv_obj_set_style_border_opa(cancel_btn, LV_OPA_30, 0);
+	} else {
+		lv_obj_set_style_bg_color(cancel_btn, theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_opa(cancel_btn, LV_OPA_COVER, 0);
+	}
 	lv_obj_set_style_shadow_width(cancel_btn, 0, 0);
 	lv_obj_add_event_cb(cancel_btn, picker_cancel_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *cancel_lbl = lv_label_create(cancel_btn);
@@ -1414,7 +1430,7 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_set_clickable(custom_accent_swatch, false);
 
 	lv_obj_t *custom_lbl = lv_label_create(btn_custom_accent);
-	lv_label_set_text(custom_lbl, "Custom colour...");
+	lv_label_set_text(custom_lbl, tr("appearance_custom_colour"));
 	lv_obj_add_style(custom_lbl, &theme_style_text, 0);
 	lv_obj_set_style_text_font(custom_lbl, compact ? &font_ui_16 : &font_ui_20, 0);
 	lv_obj_set_flex_grow(custom_lbl, 1);

@@ -10,6 +10,7 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/glassbgpage.h"
+#include "src/gui/settings/screensaver.h"
 #include "src/gui/shell/glassbg.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
@@ -17,10 +18,12 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/video/videoplayer_ui.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/core/utils.h"
 #include "src/system/device/clock.h"
+#include "src/system/device/power.h"
 #include "src/system/playback/device_state.h"
 
 lv_obj_t *homescreen_screen;
@@ -36,15 +39,34 @@ enum {
 	HS_CLOCK_COUNT = 3,
 };
 
+enum {
+	HS_MODE_WALLPAPER = 0,
+	HS_MODE_ALBUM = 1,
+	HS_MODE_VISUALIZER = 2,
+	HS_MODE_COUNT = 3,
+};
+
 // ---------------------------------------------------------------------------
 // State & config
 // ---------------------------------------------------------------------------
 
 static int panel_w = 240, panel_h = 320;
 static bool hs_enabled = true;
+static bool hs_wake_lock = true;
+static int hs_mode = HS_MODE_WALLPAPER;
 static bool hs_clock_widget = true;
 static int hs_clock_style = HS_CLOCK_A;
 static bool hs_mini_player_on = true;
+
+// Unified Home Screen visual container (shared between homescreen_screen and
+// hs_lock_overlay on lv_layer_top())
+static lv_obj_t *hs_content;
+static lv_obj_t *hs_media_host;
+static lv_obj_t *hs_cue;
+static lv_obj_t *hs_lock_overlay;
+static bool hs_media_active;
+static bool hs_media_viz;
+static bool hs_media_screen_on;
 
 // Home screen widgets
 static lv_obj_t *hs_bg_img;
@@ -72,9 +94,35 @@ static int last_clock_key = -1;
 
 // Home screen settings widgets
 static lv_obj_t *set_enable_sw;
-static lv_obj_t *set_clock_widget_sw;
+static lv_obj_t *set_wake_row, *set_wake_sw;
+static lv_obj_t *set_mode_card;
+static lv_obj_t *set_mode_pills[HS_MODE_COUNT];
+static lv_obj_t *set_album_card;
+static lv_obj_t *set_album_fill_pill, *set_album_framed_pill;
+static lv_obj_t *set_viz_card, *set_viz_layers_group;
+static lv_obj_t *set_viz_full_row, *set_viz_full_sw;
+static const char *const hs_viz_styles[] = {
+	[SCREENSAVER_VIZ_STYLE_NEON] = "screensaver_viz_neon",
+	[SCREENSAVER_VIZ_STYLE_LED] = "screensaver_viz_led",
+	[SCREENSAVER_VIZ_STYLE_FILAMENTS] = "screensaver_viz_filaments",
+	[SCREENSAVER_VIZ_STYLE_PULSE_LINES] = "screensaver_viz_pulse_lines",
+	[SCREENSAVER_VIZ_STYLE_TAPE_DECK] = "screensaver_viz_tape_deck",
+};
+static lv_obj_t *set_viz_style_pills[sizeof(hs_viz_styles) / sizeof(hs_viz_styles[0])];
+static const struct {
+	const char *label;
+	filaments_layer_t layer;
+} hs_viz_layers[] = {
+	{"screensaver_viz_sharp", FILAMENTS_SHARP},
+	{"screensaver_viz_soft", FILAMENTS_SOFT},
+	{"screensaver_viz_sparks", FILAMENTS_SPARKS},
+	{"screensaver_viz_tunnel", FILAMENTS_TUNNEL},
+};
+static lv_obj_t *set_viz_layer_pills[sizeof(hs_viz_layers) / sizeof(hs_viz_layers[0])];
+static lv_obj_t *set_clock_widget_row, *set_clock_widget_sw;
+static lv_obj_t *set_clock_style_card;
 static lv_obj_t *set_clock_pills[HS_CLOCK_COUNT];
-static lv_obj_t *set_np_sw;
+static lv_obj_t *set_np_row, *set_np_sw;
 
 // Swipe gesture & live directional slide animation state
 enum {
@@ -94,6 +142,20 @@ static lv_obj_t *hs_slide_panel;
 static lv_draw_buf_t *hs_menu_snap;
 static bool hs_slide_anim_running;
 
+// Wake-lock overlay drag/dismiss state
+static bool hs_lock_tracking;
+static lv_point_t hs_lock_start;
+static int hs_lock_drag_mode = HS_DRAG_NONE;
+static bool hs_lock_anim_running;
+static bool hs_lock_dismissing;
+
+static bool hs_lock_is_visible(void) {
+	return hs_lock_overlay && !lv_obj_is_hidden(hs_lock_overlay);
+}
+
+static void hs_sync_display_mode(bool active, bool screen_on);
+static void hs_lock_finish_dismiss(void);
+
 static int clamp_int(int v, int lo, int hi) {
 	if (v < lo) return lo;
 	if (v > hi) return hi;
@@ -102,6 +164,8 @@ static int clamp_int(int v, int lo, int hi) {
 
 static void hs_load_config(void) {
 	hs_enabled = config_get_bool("homescreen", "enabled", true);
+	hs_wake_lock = config_get_bool("homescreen", "wake_lock", true);
+	hs_mode = clamp_int((int)config_get_int("homescreen", "mode", HS_MODE_WALLPAPER), 0, HS_MODE_COUNT - 1);
 	hs_clock_widget = config_get_bool("homescreen", "clock_widget", true);
 	hs_clock_style = clamp_int((int)config_get_int("homescreen", "clock_style", HS_CLOCK_A), 0, HS_CLOCK_COUNT - 1);
 	hs_mini_player_on = config_get_bool("homescreen", "mini_player", true);
@@ -109,6 +173,8 @@ static void hs_load_config(void) {
 
 static void hs_save_config(void) {
 	config_set_bool("homescreen", "enabled", hs_enabled);
+	config_set_bool("homescreen", "wake_lock", hs_wake_lock);
+	config_set_int("homescreen", "mode", hs_mode);
 	config_set_bool("homescreen", "clock_widget", hs_clock_widget);
 	config_set_int("homescreen", "clock_style", hs_clock_style);
 	config_set_bool("homescreen", "mini_player", hs_mini_player_on);
@@ -273,9 +339,10 @@ static void format_date_str(const struct tm *tm_now, char *out, size_t out_sz) {
 
 static void hs_apply_clock_visibility(void) {
 	if (!hs_clock_a_box) return;
-	lv_obj_set_hidden(hs_clock_a_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_A);
-	lv_obj_set_hidden(hs_clock_b_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_B);
-	lv_obj_set_hidden(hs_clock_c_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_C);
+	bool show = hs_clock_widget && !hs_media_active;
+	lv_obj_set_hidden(hs_clock_a_box, !show || hs_clock_style != HS_CLOCK_A);
+	lv_obj_set_hidden(hs_clock_b_box, !show || hs_clock_style != HS_CLOCK_B);
+	lv_obj_set_hidden(hs_clock_c_box, !show || hs_clock_style != HS_CLOCK_C);
 }
 
 static void hs_update_clock(bool force) {
@@ -323,7 +390,7 @@ static void hs_update_clock(bool force) {
 
 static void hs_update_now_playing(void) {
 	if (!hs_np_pill) return;
-	if (!hs_mini_player_on) {
+	if (hs_media_active || !hs_mini_player_on) {
 		lv_obj_set_hidden(hs_np_pill, true);
 		return;
 	}
@@ -347,21 +414,93 @@ static void hs_update_now_playing(void) {
 	lv_obj_set_hidden(hs_np_pill, false);
 }
 
-static void hs_timer_cb(lv_timer_t *t) {
-	(void)t;
-	if (lv_screen_active() != homescreen_screen) {
+static void hs_sync_display_mode(bool active, bool screen_on) {
+	if (!hs_media_host) {
 		return;
 	}
-	hs_update_clock(false);
-	hs_update_now_playing();
+	if (!active) {
+		if (hs_media_active) {
+			screensaver_host_deactivate();
+			lv_obj_set_hidden(hs_media_host, true);
+			hs_media_active = false;
+		}
+		return;
+	}
+
+	bool want_media = false;
+	bool use_viz = false;
+	if (hs_mode == HS_MODE_ALBUM) {
+		device_state_t st;
+		device_state_get(&st);
+		want_media = (st.live || st.current_file[0] != '\0');
+		use_viz = false;
+	} else if (hs_mode == HS_MODE_VISUALIZER) {
+		want_media = screensaver_music_playing();
+		use_viz = true;
+	}
+
+	if (want_media) {
+		if (hs_clock_a_box) lv_obj_set_hidden(hs_clock_a_box, true);
+		if (hs_clock_b_box) lv_obj_set_hidden(hs_clock_b_box, true);
+		if (hs_clock_c_box) lv_obj_set_hidden(hs_clock_c_box, true);
+		if (hs_np_pill) lv_obj_set_hidden(hs_np_pill, true);
+		lv_obj_set_hidden(hs_media_host, false);
+		if (!hs_media_active || hs_media_viz != use_viz || hs_media_screen_on != screen_on) {
+			screensaver_host_activate(use_viz, screen_on);
+			hs_media_active = true;
+			hs_media_viz = use_viz;
+			hs_media_screen_on = screen_on;
+		}
+		if (hs_cue) {
+			lv_obj_set_hidden(hs_cue, use_viz && screensaver_get_visualizer_fullscreen());
+		}
+	} else {
+		if (hs_media_active) {
+			screensaver_host_deactivate();
+			lv_obj_set_hidden(hs_media_host, true);
+			hs_media_active = false;
+		}
+		if (hs_cue) {
+			lv_obj_set_hidden(hs_cue, false);
+		}
+		hs_apply_clock_visibility();
+		hs_update_clock(false);
+		hs_update_now_playing();
+	}
+}
+
+static void hs_timer_cb(lv_timer_t *t) {
+	(void)t;
+	bool visible = hs_lock_is_visible() || (lv_screen_active() == homescreen_screen && !player_sheet_is_open());
+	if (!visible) {
+		return;
+	}
+	hs_sync_display_mode(true, power_screen_is_on());
+	if (!hs_media_active) {
+		hs_update_clock(false);
+		hs_update_now_playing();
+	}
 }
 
 static void hs_screen_loaded_cb(lv_event_t *e) {
 	(void)e;
+	if (!hs_lock_is_visible() && hs_content && lv_obj_get_parent(hs_content) != homescreen_screen) {
+		lv_obj_set_parent(hs_content, homescreen_screen);
+	}
 	hs_apply_wallpaper_to_ui();
 	hs_apply_clock_visibility();
 	hs_update_clock(true);
 	hs_update_now_playing();
+	if (!hs_lock_is_visible()) {
+		hs_sync_display_mode(true, power_screen_is_on());
+	}
+}
+
+static void hs_screen_unloaded_cb(lv_event_t *e) {
+	(void)e;
+	if (!hs_lock_is_visible()) {
+		hs_sync_display_mode(false, false);
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -437,6 +576,7 @@ static void hs_slide_exec_y(void *var, int32_t v) {
 
 static void hs_slide_commit_done(lv_anim_t *a) {
 	(void)a;
+	hs_sync_display_mode(false, false);
 	switch_screen(main_menu_screen);
 	hs_slide_cleanup();
 	hs_slide_anim_running = false;
@@ -571,7 +711,197 @@ static void hs_np_clicked_cb(lv_event_t *e) {
 		hs_swipe_consumed = false;
 		return;
 	}
+	if (hs_lock_is_visible()) {
+		hs_lock_finish_dismiss();
+		if (!player_sheet_is_open()) {
+			switch_screen(player_screen);
+		}
+		return;
+	}
+	hs_sync_display_mode(false, false);
 	switch_screen(player_screen);
+}
+
+// ---------------------------------------------------------------------------
+// Wake-lock overlay on lv_layer_top() (returns directly to previous task)
+// ---------------------------------------------------------------------------
+
+static void hs_lock_finish_dismiss(void) {
+	if (!hs_lock_overlay) {
+		return;
+	}
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_x);
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_y);
+	hs_lock_anim_running = false;
+	hs_lock_dismissing = false;
+	lv_obj_set_hidden(hs_lock_overlay, true);
+	lv_obj_set_pos(hs_lock_overlay, 0, 0);
+	if (hs_content && lv_obj_get_parent(hs_content) != homescreen_screen) {
+		lv_obj_set_parent(hs_content, homescreen_screen);
+	}
+	bool on_home = (lv_screen_active() == homescreen_screen && !player_sheet_is_open());
+	hs_sync_display_mode(on_home, true);
+	power_notify_activity();
+	if (videoplayer_ui_is_suspended()) {
+		videoplayer_ui_resume();
+	}
+}
+
+static void hs_lock_anim_done_cb(lv_anim_t *a) {
+	(void)a;
+	if (hs_lock_dismissing) {
+		hs_lock_finish_dismiss();
+	} else {
+		lv_obj_set_pos(hs_lock_overlay, 0, 0);
+		hs_lock_anim_running = false;
+	}
+}
+
+static void hs_lock_slide_finish(int mode, int from, int to, bool dismiss) {
+	if (!hs_lock_overlay) {
+		return;
+	}
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_x);
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_y);
+	hs_lock_anim_running = true;
+	hs_lock_dismissing = dismiss;
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, hs_lock_overlay);
+	lv_anim_set_exec_cb(&a, mode == HS_DRAG_UP ? hs_slide_exec_y : hs_slide_exec_x);
+	lv_anim_set_values(&a, from, to);
+	lv_anim_set_duration(&a, HS_SLIDE_ANIM_MS);
+	lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+	lv_anim_set_completed_cb(&a, hs_lock_anim_done_cb);
+	lv_anim_start(&a);
+}
+
+static void hs_lock_drag_cb(lv_event_t *e) {
+	lv_event_code_t code = lv_event_get_code(e);
+	lv_indev_t *indev = lv_indev_active();
+	if (!indev) return;
+
+	if (code == LV_EVENT_PRESSED) {
+		power_notify_activity();
+		if (hs_lock_anim_running) {
+			hs_lock_tracking = false;
+			return;
+		}
+		lv_indev_get_point(indev, &hs_lock_start);
+		lv_anim_delete(hs_lock_overlay, hs_slide_exec_x);
+		lv_anim_delete(hs_lock_overlay, hs_slide_exec_y);
+		hs_lock_tracking = true;
+		hs_lock_drag_mode = HS_DRAG_NONE;
+		hs_swipe_consumed = false;
+		return;
+	}
+
+	if (!hs_lock_tracking) return;
+
+	lv_point_t pt;
+	lv_indev_get_point(indev, &pt);
+	int dx = pt.x - hs_lock_start.x;
+	int dy = pt.y - hs_lock_start.y;
+
+	if (code == LV_EVENT_PRESSING) {
+		if (hs_lock_drag_mode == HS_DRAG_NONE) {
+			if (dy <= -HS_DRAG_ENGAGE_PX && -dy >= LV_ABS(dx)) {
+				hs_lock_drag_mode = HS_DRAG_UP;
+			} else if (dx <= -HS_DRAG_ENGAGE_PX && -dx > LV_ABS(dy)) {
+				hs_lock_drag_mode = HS_DRAG_LEFT;
+			} else if (dy >= HS_DRAG_ENGAGE_PX * 2 || dx >= HS_DRAG_ENGAGE_PX * 2) {
+				hs_lock_tracking = false;
+				return;
+			} else {
+				return;
+			}
+			hs_swipe_consumed = true;
+		}
+		if (hs_lock_drag_mode == HS_DRAG_UP) {
+			lv_obj_set_pos(hs_lock_overlay, 0, clamp_int(dy, -panel_h, 0));
+		} else if (hs_lock_drag_mode == HS_DRAG_LEFT) {
+			lv_obj_set_pos(hs_lock_overlay, clamp_int(dx, -panel_w, 0), 0);
+		}
+		return;
+	}
+
+	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+		hs_lock_tracking = false;
+		int mode = hs_lock_drag_mode;
+		hs_lock_drag_mode = HS_DRAG_NONE;
+
+		if (mode == HS_DRAG_NONE) {
+			if (code == LV_EVENT_RELEASED) {
+				bool fast_up = (dy <= -HS_SWIPE_MIN_PX && -dy >= LV_ABS(dx));
+				bool fast_left = (dx <= -HS_SWIPE_MIN_PX && -dx > LV_ABS(dy));
+				if (fast_up || fast_left) {
+					hs_swipe_consumed = true;
+					if (fast_up) {
+						hs_lock_slide_finish(HS_DRAG_UP, 0, -panel_h, true);
+					} else {
+						hs_lock_slide_finish(HS_DRAG_LEFT, 0, -panel_w, true);
+					}
+				}
+			}
+			return;
+		}
+
+		if (mode == HS_DRAG_UP) {
+			int cur = clamp_int(dy, -panel_h, 0);
+			bool dismiss = (code == LV_EVENT_RELEASED) && (-dy > panel_h / 5);
+			hs_lock_slide_finish(HS_DRAG_UP, cur, dismiss ? -panel_h : 0, dismiss);
+		} else {
+			int cur = clamp_int(dx, -panel_w, 0);
+			bool dismiss = (code == LV_EVENT_RELEASED) && (-dx > panel_w / 5);
+			hs_lock_slide_finish(HS_DRAG_LEFT, cur, dismiss ? -panel_w : 0, dismiss);
+		}
+	}
+}
+
+bool homescreen_wake_prepare(void) {
+	if (!hs_content || !hs_lock_overlay) {
+		return false;
+	}
+	bool waking = power_screen_is_on();
+	if (!hs_enabled || !hs_wake_lock) {
+		if (hs_lock_is_visible()) {
+			hs_lock_finish_dismiss();
+		}
+		if (lv_screen_active() == homescreen_screen && !player_sheet_is_open()) {
+			hs_sync_display_mode(true, waking);
+		}
+		return false;
+	}
+
+	// Already on the root Home Screen (no Now Playing sheet on top): refresh
+	// in place rather than stacking a duplicate wake overlay on top of it.
+	if (lv_screen_active() == homescreen_screen && !player_sheet_is_open() && !hs_lock_is_visible()) {
+		if (lv_obj_get_parent(hs_content) != homescreen_screen) {
+			lv_obj_set_parent(hs_content, homescreen_screen);
+		}
+		hs_apply_wallpaper_to_ui();
+		hs_update_clock(true);
+		hs_update_now_playing();
+		hs_sync_display_mode(true, waking);
+		return true;
+	}
+
+	// Raise unified Home Screen lock overlay over whatever task was active.
+	if (lv_obj_get_parent(hs_content) != hs_lock_overlay) {
+		lv_obj_set_parent(hs_content, hs_lock_overlay);
+	}
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_x);
+	lv_anim_delete(hs_lock_overlay, hs_slide_exec_y);
+	hs_lock_anim_running = false;
+	hs_lock_dismissing = false;
+	lv_obj_set_pos(hs_lock_overlay, 0, 0);
+	lv_obj_set_hidden(hs_lock_overlay, false);
+	lv_obj_move_foreground(hs_lock_overlay);
+	hs_apply_wallpaper_to_ui();
+	hs_update_clock(true);
+	hs_update_now_playing();
+	hs_sync_display_mode(true, waking);
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -583,6 +913,10 @@ static void hs_refresh_settings_summary(void) {
 		if (hs_enabled) lv_obj_add_state(set_enable_sw, LV_STATE_CHECKED);
 		else lv_obj_remove_state(set_enable_sw, LV_STATE_CHECKED);
 	}
+	if (set_wake_sw) {
+		if (hs_wake_lock) lv_obj_add_state(set_wake_sw, LV_STATE_CHECKED);
+		else lv_obj_remove_state(set_wake_sw, LV_STATE_CHECKED);
+	}
 	if (set_clock_widget_sw) {
 		if (hs_clock_widget) lv_obj_add_state(set_clock_widget_sw, LV_STATE_CHECKED);
 		else lv_obj_remove_state(set_clock_widget_sw, LV_STATE_CHECKED);
@@ -591,17 +925,98 @@ static void hs_refresh_settings_summary(void) {
 		if (hs_mini_player_on) lv_obj_add_state(set_np_sw, LV_STATE_CHECKED);
 		else lv_obj_remove_state(set_np_sw, LV_STATE_CHECKED);
 	}
+	for (int i = 0; i < HS_MODE_COUNT; i++) {
+		if (set_mode_pills[i]) {
+			settingsrow_pill_active(set_mode_pills[i], hs_mode == i);
+		}
+	}
+	screensaver_style_t art_style = screensaver_style();
+	if (set_album_fill_pill) settingsrow_pill_active(set_album_fill_pill, art_style == SCREENSAVER_STYLE_FILL);
+	if (set_album_framed_pill) settingsrow_pill_active(set_album_framed_pill, art_style == SCREENSAVER_STYLE_FRAMED);
+
+	screensaver_viz_style_t vstyle = screensaver_visualizer_style();
+	for (size_t i = 0; i < sizeof(hs_viz_styles) / sizeof(hs_viz_styles[0]); i++) {
+		if (set_viz_style_pills[i]) {
+			settingsrow_pill_active(set_viz_style_pills[i], i == (size_t)vstyle);
+		}
+	}
+	unsigned vlayers = screensaver_visualizer_layers();
+	for (size_t i = 0; i < sizeof(hs_viz_layers) / sizeof(hs_viz_layers[0]); i++) {
+		if (set_viz_layer_pills[i]) {
+			settingsrow_pill_active(set_viz_layer_pills[i], (vlayers & hs_viz_layers[i].layer) != 0);
+		}
+	}
+	if (set_viz_full_sw) {
+		if (screensaver_get_visualizer_fullscreen()) lv_obj_add_state(set_viz_full_sw, LV_STATE_CHECKED);
+		else lv_obj_remove_state(set_viz_full_sw, LV_STATE_CHECKED);
+	}
 	for (int i = 0; i < HS_CLOCK_COUNT; i++) {
 		if (set_clock_pills[i]) {
 			settingsrow_pill_active(set_clock_pills[i], hs_clock_style == i);
 		}
 	}
+
+	if (set_wake_row) lv_obj_set_hidden(set_wake_row, !hs_enabled);
+	if (set_mode_card) lv_obj_set_hidden(set_mode_card, !hs_enabled);
+	if (set_album_card) lv_obj_set_hidden(set_album_card, !hs_enabled || hs_mode != HS_MODE_ALBUM);
+	if (set_viz_card) lv_obj_set_hidden(set_viz_card, !hs_enabled || hs_mode != HS_MODE_VISUALIZER);
+	if (set_viz_layers_group) {
+		lv_obj_set_hidden(set_viz_layers_group,
+						  !hs_enabled || hs_mode != HS_MODE_VISUALIZER || vstyle != SCREENSAVER_VIZ_STYLE_FILAMENTS);
+	}
+	if (set_viz_full_row) lv_obj_set_hidden(set_viz_full_row, !hs_enabled || hs_mode != HS_MODE_VISUALIZER);
+	if (set_clock_widget_row) lv_obj_set_hidden(set_clock_widget_row, !hs_enabled);
+	if (set_clock_style_card) lv_obj_set_hidden(set_clock_style_card, !hs_enabled || !hs_clock_widget);
+	if (set_np_row) lv_obj_set_hidden(set_np_row, !hs_enabled);
 }
 
 static void set_enable_cb(lv_event_t *e) {
 	hs_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 	hs_save_config();
+	hs_refresh_settings_summary();
 	theme_repaint();
+}
+
+static void set_wake_cb(lv_event_t *e) {
+	hs_wake_lock = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+	hs_save_config();
+	hs_refresh_settings_summary();
+}
+
+static void set_mode_pill_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
+	int mode = (int)(intptr_t)lv_event_get_user_data(e);
+	if (mode < 0 || mode >= HS_MODE_COUNT) return;
+	hs_mode = mode;
+	hs_save_config();
+	hs_media_active = false;
+	hs_refresh_settings_summary();
+}
+
+static void set_album_style_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
+	screensaver_set_style((screensaver_style_t)(intptr_t)lv_event_get_user_data(e));
+	hs_media_active = false;
+	hs_refresh_settings_summary();
+}
+
+static void set_viz_style_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
+	screensaver_set_visualizer_style((screensaver_viz_style_t)(intptr_t)lv_event_get_user_data(e));
+	hs_media_active = false;
+	hs_refresh_settings_summary();
+}
+
+static void set_viz_layer_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
+	unsigned layer = (unsigned)(intptr_t)lv_event_get_user_data(e);
+	screensaver_set_visualizer_layers(screensaver_visualizer_layers() ^ layer);
+	hs_refresh_settings_summary();
+}
+
+static void set_viz_full_cb(lv_event_t *e) {
+	screensaver_set_visualizer_fullscreen(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+	hs_refresh_settings_summary();
 }
 
 static void set_clock_widget_cb(lv_event_t *e) {
@@ -609,9 +1024,11 @@ static void set_clock_widget_cb(lv_event_t *e) {
 	hs_save_config();
 	hs_apply_clock_visibility();
 	hs_update_clock(true);
+	hs_refresh_settings_summary();
 }
 
 static void set_clock_pill_cb(lv_event_t *e) {
+	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
 	int style = (int)(intptr_t)lv_event_get_user_data(e);
 	if (style < 0 || style >= HS_CLOCK_COUNT) return;
 	hs_clock_style = style;
@@ -666,12 +1083,22 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_scrollable(homescreen_screen, false);
 	lv_obj_set_clickable(homescreen_screen, true);
 
-	hs_bg_img = lv_image_create(homescreen_screen);
+	hs_content = lv_obj_create(homescreen_screen);
+	lv_obj_remove_style_all(hs_content);
+	lv_obj_set_pos(hs_content, 0, 0);
+	lv_obj_set_size(hs_content, cfg->screen_width, cfg->screen_height);
+	lv_obj_set_style_bg_color(hs_content, lv_color_make(9, 11, 16), 0);
+	lv_obj_set_style_bg_opa(hs_content, LV_OPA_COVER, 0);
+	lv_obj_set_scrollable(hs_content, false);
+	lv_obj_set_clickable(hs_content, false);
+	lv_obj_set_event_bubble(hs_content, true);
+
+	hs_bg_img = lv_image_create(hs_content);
 	lv_obj_set_pos(hs_bg_img, 0, 0);
 	lv_obj_set_size(hs_bg_img, cfg->screen_width, cfg->screen_height);
 	lv_obj_set_clickable(hs_bg_img, false);
 
-	lv_obj_t *scrim = lv_obj_create(homescreen_screen);
+	lv_obj_t *scrim = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(scrim);
 	lv_obj_set_pos(scrim, 0, 0);
 	lv_obj_set_size(scrim, cfg->screen_width, cfg->screen_height);
@@ -679,7 +1106,7 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(scrim, LV_OPA_20, 0);
 	lv_obj_set_clickable(scrim, false);
 
-	lv_obj_t *top_strip = lv_obj_create(homescreen_screen);
+	lv_obj_t *top_strip = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(top_strip);
 	lv_obj_set_pos(top_strip, 0, 0);
 	lv_obj_set_size(top_strip, cfg->screen_width, cfg->top_bar_height + 4);
@@ -688,7 +1115,7 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_clickable(top_strip, false);
 
 	// --- Clock Style A (Modern horizontal inside glass card) ---
-	hs_clock_a_box = lv_obj_create(homescreen_screen);
+	hs_clock_a_box = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(hs_clock_a_box);
 	lv_obj_set_size(hs_clock_a_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 	lv_obj_set_style_min_width(hs_clock_a_box, 188, 0);
@@ -725,7 +1152,7 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_clickable(hs_clock_a_date, false);
 
 	// --- Clock Style B (2-line colorful inside glass card) ---
-	hs_clock_b_box = lv_obj_create(homescreen_screen);
+	hs_clock_b_box = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(hs_clock_b_box);
 	lv_obj_set_size(hs_clock_b_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 	lv_obj_set_style_min_width(hs_clock_b_box, 178, 0);
@@ -764,7 +1191,7 @@ static void build_home_screen(gui_config_t *cfg) {
 	analog_dsc.data_size = sizeof(analog_pixels);
 	analog_dsc.data = (const uint8_t *)analog_pixels;
 
-	hs_clock_c_box = lv_obj_create(homescreen_screen);
+	hs_clock_c_box = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(hs_clock_c_box);
 	lv_obj_set_size(hs_clock_c_box, cfg->screen_width, LV_SIZE_CONTENT);
 	lv_obj_align(hs_clock_c_box, LV_ALIGN_CENTER, 0, -22);
@@ -788,7 +1215,7 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_clickable(hs_clock_c_label, false);
 
 	// --- Optional Mini Now Playing Pill ---
-	hs_np_pill = lv_obj_create(homescreen_screen);
+	hs_np_pill = lv_obj_create(hs_content);
 	lv_obj_remove_style_all(hs_np_pill);
 	lv_obj_set_size(hs_np_pill, cfg->screen_width - 24, 42);
 	lv_obj_align(hs_np_pill, LV_ALIGN_BOTTOM_MID, 0, -20);
@@ -836,35 +1263,86 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_clickable(hs_np_artist, false);
 	scrolltext_apply(hs_np_artist);
 
-	lv_obj_t *cue = lv_obj_create(homescreen_screen);
-	lv_obj_remove_style_all(cue);
-	lv_obj_set_size(cue, 58, 4);
-	lv_obj_align(cue, LV_ALIGN_BOTTOM_MID, 0, -7);
-	lv_obj_set_style_bg_color(cue, lv_color_white(), 0);
-	lv_obj_set_style_bg_opa(cue, LV_OPA_60, 0);
-	lv_obj_set_style_radius(cue, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_clickable(cue, false);
+	// --- Embedded Album Art / Visualizer Host ---
+	hs_media_host = lv_obj_create(hs_content);
+	lv_obj_remove_style_all(hs_media_host);
+	lv_obj_set_pos(hs_media_host, 0, 0);
+	lv_obj_set_size(hs_media_host, cfg->screen_width, cfg->screen_height);
+	lv_obj_set_style_bg_opa(hs_media_host, LV_OPA_TRANSP, 0);
+	lv_obj_set_scrollable(hs_media_host, false);
+	lv_obj_set_clickable(hs_media_host, false);
+	lv_obj_set_hidden(hs_media_host, true);
+
+	hs_cue = lv_obj_create(hs_content);
+	lv_obj_remove_style_all(hs_cue);
+	lv_obj_set_size(hs_cue, 58, 4);
+	lv_obj_align(hs_cue, LV_ALIGN_BOTTOM_MID, 0, -7);
+	lv_obj_set_style_bg_color(hs_cue, lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(hs_cue, LV_OPA_60, 0);
+	lv_obj_set_style_radius(hs_cue, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_clickable(hs_cue, false);
 
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESSED, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESSING, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_swipe_cb, LV_EVENT_PRESS_LOST, NULL);
 	lv_obj_add_event_cb(homescreen_screen, hs_screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	lv_obj_add_event_cb(homescreen_screen, hs_screen_unloaded_cb, LV_EVENT_SCREEN_UNLOADED, NULL);
+
+	// --- Wake-Lock Overlay on lv_layer_top() ---
+	hs_lock_overlay = lv_obj_create(lv_layer_top());
+	lv_obj_remove_style_all(hs_lock_overlay);
+	lv_obj_set_pos(hs_lock_overlay, 0, 0);
+	lv_obj_set_size(hs_lock_overlay, cfg->screen_width, cfg->screen_height);
+	lv_obj_set_style_bg_color(hs_lock_overlay, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(hs_lock_overlay, LV_OPA_COVER, 0);
+	lv_obj_set_scrollable(hs_lock_overlay, false);
+	lv_obj_set_clickable(hs_lock_overlay, true);
+	lv_obj_set_hidden(hs_lock_overlay, true);
+	lv_obj_add_event_cb(hs_lock_overlay, hs_lock_drag_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(hs_lock_overlay, hs_lock_drag_cb, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(hs_lock_overlay, hs_lock_drag_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(hs_lock_overlay, hs_lock_drag_cb, LV_EVENT_PRESS_LOST, NULL);
 }
 
 static void build_settings_screen(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(homescreen_settings_screen, cfg, "homescreen_title");
 
 	settingsrow_toggle(container, "homescreen_enable", &set_enable_sw, set_enable_cb);
-	settingsrow_toggle(container, "homescreen_clock_widget", &set_clock_widget_sw, set_clock_widget_cb);
+	set_wake_row = settingsrow_toggle(container, "homescreen_wake_lock", &set_wake_sw, set_wake_cb);
+
+	lv_obj_t *mode_pills = NULL;
+	set_mode_card = settingsrow_pills(container, "homescreen_mode", &mode_pills);
+	set_mode_pills[HS_MODE_WALLPAPER] = settingsrow_pill(mode_pills, "homescreen_mode_wallpaper", HS_MODE_WALLPAPER, set_mode_pill_cb);
+	set_mode_pills[HS_MODE_ALBUM] = settingsrow_pill(mode_pills, "homescreen_mode_album", HS_MODE_ALBUM, set_mode_pill_cb);
+	set_mode_pills[HS_MODE_VISUALIZER] = settingsrow_pill(mode_pills, "homescreen_mode_visualizer", HS_MODE_VISUALIZER, set_mode_pill_cb);
+
+	lv_obj_t *album_pills = NULL;
+	set_album_card = settingsrow_pills(container, "screensaver_album_art", &album_pills);
+	set_album_fill_pill = settingsrow_pill(album_pills, "screensaver_style_fill", SCREENSAVER_STYLE_FILL, set_album_style_cb);
+	set_album_framed_pill = settingsrow_pill(album_pills, "screensaver_style_framed", SCREENSAVER_STYLE_FRAMED, set_album_style_cb);
+
+	lv_obj_t *viz_pills = NULL;
+	set_viz_card = settingsrow_pills(container, "homescreen_viz_style", &viz_pills);
+	for (size_t i = 0; i < sizeof(hs_viz_styles) / sizeof(hs_viz_styles[0]); i++) {
+		set_viz_style_pills[i] = settingsrow_pill(viz_pills, hs_viz_styles[i], (int)i, set_viz_style_cb);
+	}
+	lv_obj_t *layer_pills = NULL;
+	set_viz_layers_group = settingsrow_pills_group(set_viz_card, "screensaver_viz_layers", &layer_pills);
+	for (size_t i = 0; i < sizeof(hs_viz_layers) / sizeof(hs_viz_layers[0]); i++) {
+		set_viz_layer_pills[i] = settingsrow_pill(layer_pills, hs_viz_layers[i].label, (int)hs_viz_layers[i].layer, set_viz_layer_cb);
+	}
+	set_viz_full_row = settingsrow_toggle(container, "screensaver_viz_fullscreen", &set_viz_full_sw, set_viz_full_cb);
+
+	set_clock_widget_row = settingsrow_toggle(container, "homescreen_clock_widget", &set_clock_widget_sw, set_clock_widget_cb);
 
 	lv_obj_t *pills_row = NULL;
-	settingsrow_pills(container, "homescreen_clock_style", &pills_row);
+	set_clock_style_card = settingsrow_pills(container, "homescreen_clock_style", &pills_row);
 	set_clock_pills[HS_CLOCK_A] = settingsrow_pill(pills_row, "homescreen_clock_a", HS_CLOCK_A, set_clock_pill_cb);
 	set_clock_pills[HS_CLOCK_B] = settingsrow_pill(pills_row, "homescreen_clock_b", HS_CLOCK_B, set_clock_pill_cb);
 	set_clock_pills[HS_CLOCK_C] = settingsrow_pill(pills_row, "homescreen_clock_c", HS_CLOCK_C, set_clock_pill_cb);
 
-	settingsrow_toggle(container, "homescreen_mini_player", &set_np_sw, set_np_cb);
+	set_np_row = settingsrow_toggle(container, "homescreen_mini_player", &set_np_sw, set_np_cb);
 }
 
 void homescreen_init(gui_config_t *cfg) {
@@ -873,6 +1351,7 @@ void homescreen_init(gui_config_t *cfg) {
 
 	hs_load_config();
 	build_home_screen(cfg);
+	screensaver_attach_host(hs_media_host, hs_lock_is_visible);
 	build_settings_screen(cfg);
 
 	switcher_register_home_screen(homescreen_screen, glassbg_crop_screen, homescreen_enabled);
@@ -883,6 +1362,7 @@ void homescreen_init(gui_config_t *cfg) {
 	hs_update_now_playing();
 	hs_refresh_settings_summary();
 
-	lv_timer_create(hs_timer_cb, 1000, NULL);
+	lv_timer_t *hs_timer = lv_timer_create(hs_timer_cb, 1000, NULL);
+	power_pause_in_standby(hs_timer);
 	theme_register_refresh(hs_refresh_theme);
 }

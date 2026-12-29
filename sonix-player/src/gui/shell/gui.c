@@ -990,7 +990,7 @@ void gui_init(gui_config_t *cfg) {
 	// on it rather than on the page) and when it lights up again; and the
 	// player tells it to let go of the artwork before freeing it, because a
 	// track can change while the screensaver sits behind a blanked panel.
-	power_set_wake_hook(screensaver_prepare);
+	power_set_wake_hook(homescreen_wake_prepare);
 	player_set_cover_release_cb(screensaver_release_artwork);
 
 	// The notice card: the interface's card style, wrapping, and only as tall

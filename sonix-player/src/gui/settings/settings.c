@@ -7,7 +7,6 @@
 
 #include "src/gui/settings/appearance.h"
 #include "src/gui/settings/ccsettings.h"
-#include "src/gui/shell/confirm.h"
 #include "src/gui/settings/devoptions.h"
 #include "src/gui/settings/language.h"
 #include "src/gui/settings/plugins.h"
@@ -20,7 +19,6 @@
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/settings/remap.h"
 #include "src/gui/settings/volumesteprow.h"
-#include "src/gui/settings/screensaver.h"
 #include "src/gui/shell/homescreen.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
@@ -79,36 +77,6 @@ static lv_obj_t *volume_voltage_balanced_pill;
 static lv_obj_t *screen_off_value;
 static lv_obj_t *screen_off_slider;
 static lv_obj_t *doubletap_switch;
-static lv_obj_t *screensaver_switch;
-static lv_obj_t *screensaver_chevron_row, *screensaver_chevron_switch;
-static lv_obj_t *screensaver_visualizer_switch;
-static lv_obj_t *screensaver_pills;
-static lv_obj_t *screensaver_album_pill;
-static lv_obj_t *screensaver_images_pill;
-static lv_obj_t *screensaver_auto_pill;
-static lv_obj_t *screensaver_style_group; // "Album art", under the pills above
-static lv_obj_t *screensaver_fill_pill;
-static lv_obj_t *screensaver_framed_pill;
-static lv_obj_t *screensaver_viz_card, *screensaver_viz_pills, *screensaver_fullscreen_row;
-static lv_obj_t *screensaver_fullscreen_switch, *screensaver_layers_group;
-static const char *const viz_styles[] = {
-	[SCREENSAVER_VIZ_STYLE_NEON] = "screensaver_viz_neon",
-	[SCREENSAVER_VIZ_STYLE_LED] = "screensaver_viz_led",
-	[SCREENSAVER_VIZ_STYLE_FILAMENTS] = "screensaver_viz_filaments",
-	[SCREENSAVER_VIZ_STYLE_PULSE_LINES] = "screensaver_viz_pulse_lines",
-	[SCREENSAVER_VIZ_STYLE_TAPE_DECK] = "screensaver_viz_tape_deck",
-};
-static lv_obj_t *screensaver_viz_style_pills[sizeof(viz_styles) / sizeof(viz_styles[0])];
-static const struct {
-	const char *label;
-	filaments_layer_t layer;
-} viz_layers[] = {
-	{"screensaver_viz_sharp", FILAMENTS_SHARP},
-	{"screensaver_viz_soft", FILAMENTS_SOFT},
-	{"screensaver_viz_sparks", FILAMENTS_SPARKS},
-	{"screensaver_viz_tunnel", FILAMENTS_TUNNEL},
-};
-static lv_obj_t *screensaver_layer_pills[sizeof(viz_layers) / sizeof(viz_layers[0])];
 static lv_obj_t *rotate_switch;
 
 static void doubletap_toggle_cb(lv_event_t *e) {
@@ -117,133 +85,6 @@ static void doubletap_toggle_cb(lv_event_t *e) {
 	config_set_int("screen", "double_tap_wake", on ? 1 : 0);
 	config_save();
 	power_set_double_tap_wake(on);
-}
-
-// The pills under the switch, and which of them is lit. Hidden with the
-// screensaver off: "album or pictures" means nothing when there is no
-// screensaver to show either. Likewise the album's Fill and Framed under them,
-// which mean nothing unless it is the album being shown.
-static void screensaver_refresh(void) {
-	if (!screensaver_switch) {
-		return;
-	}
-	bool on = screensaver_get_enabled();
-	if (on) {
-		lv_obj_add_state(screensaver_switch, LV_STATE_CHECKED);
-		lv_obj_set_hidden(screensaver_pills, false);
-	} else {
-		lv_obj_remove_state(screensaver_switch, LV_STATE_CHECKED);
-		lv_obj_set_hidden(screensaver_pills, true);
-	}
-	lv_obj_set_hidden(screensaver_chevron_row, !on);
-	if (screensaver_get_show_chevron())
-		lv_obj_add_state(screensaver_chevron_switch, LV_STATE_CHECKED);
-	else
-		lv_obj_remove_state(screensaver_chevron_switch, LV_STATE_CHECKED);
-
-	screensaver_source_t source = screensaver_source();
-	settingsrow_pill_active(screensaver_album_pill, source == SCREENSAVER_SOURCE_ALBUM);
-	settingsrow_pill_active(screensaver_images_pill, source == SCREENSAVER_SOURCE_IMAGES);
-	settingsrow_pill_active(screensaver_auto_pill, source == SCREENSAVER_SOURCE_AUTO);
-
-	// How the album is drawn, under its pill: only while the album is what
-	// the screensaver shows. A folder picture is made for the screen and is
-	// always drawn the one way, and Auto draws neither way.
-	bool viz = screensaver_get_visualizer();
-	lv_obj_set_hidden(screensaver_style_group, !on || source != SCREENSAVER_SOURCE_ALBUM || viz);
-	screensaver_style_t style = screensaver_style();
-	settingsrow_pill_active(screensaver_fill_pill, style == SCREENSAVER_STYLE_FILL);
-	settingsrow_pill_active(screensaver_framed_pill, style == SCREENSAVER_STYLE_FRAMED);
-
-	if (screensaver_viz_card) {
-		bool viz_source = on && (source == SCREENSAVER_SOURCE_ALBUM || source == SCREENSAVER_SOURCE_AUTO);
-		lv_obj_set_hidden(screensaver_viz_card, !viz_source);
-		lv_obj_set_hidden(screensaver_viz_pills, !viz);
-		lv_obj_set_hidden(screensaver_fullscreen_row, !viz_source || !viz);
-		if (screensaver_get_visualizer_fullscreen())
-			lv_obj_add_state(screensaver_fullscreen_switch, LV_STATE_CHECKED);
-		else
-			lv_obj_remove_state(screensaver_fullscreen_switch, LV_STATE_CHECKED);
-		screensaver_viz_style_t viz_style = screensaver_visualizer_style();
-		for (size_t i = 0; i < sizeof(viz_styles) / sizeof(viz_styles[0]); i++) {
-			settingsrow_pill_active(screensaver_viz_style_pills[i], i == (size_t)viz_style);
-		}
-		lv_obj_set_hidden(screensaver_layers_group, !viz || viz_style != SCREENSAVER_VIZ_STYLE_FILAMENTS);
-		unsigned layers = screensaver_visualizer_layers();
-		for (size_t i = 0; i < sizeof(viz_layers) / sizeof(viz_layers[0]); i++) {
-			settingsrow_pill_active(screensaver_layer_pills[i], layers & viz_layers[i].layer);
-		}
-	}
-}
-
-static void screensaver_visualizer_cb(lv_event_t *e) {
-    (void)e;
-    screensaver_set_visualizer(lv_obj_has_state(screensaver_visualizer_switch, LV_STATE_CHECKED));
-    screensaver_refresh();
-}
-
-static void screensaver_toggle_cb(lv_event_t *e) {
-	(void)e;
-	// Just the setting: the screensaver belongs to the next wake, not to the
-	// moment the switch is flipped.
-	screensaver_set_enabled(lv_obj_has_state(screensaver_switch, LV_STATE_CHECKED));
-	screensaver_refresh();
-}
-
-static void screensaver_chevron_cb(lv_event_t *e) {
-	lv_obj_t *toggle = lv_event_get_target_obj(e);
-	screensaver_set_show_chevron(lv_obj_has_state(toggle, LV_STATE_CHECKED));
-}
-
-static void screensaver_source_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	screensaver_source_t chosen = (screensaver_source_t)(intptr_t)lv_event_get_user_data(e);
-
-	// Pictures is refused rather than accepted-and-blank: the folder is judged
-	// now, while the user is looking at the answer, instead of at a wake hours
-	// later with nothing to show and no way to tell why. Auto needs the same
-	// folder for the moments nothing plays.
-	if ((chosen == SCREENSAVER_SOURCE_IMAGES || chosen == SCREENSAVER_SOURCE_AUTO) && !screensaver_has_images()) {
-		confirm_notice("settings_no_pictures_to_show", "screensaver_empty_note");
-		screensaver_set_source(SCREENSAVER_SOURCE_ALBUM);
-		screensaver_refresh();
-		return;
-	}
-
-	screensaver_set_source(chosen);
-	screensaver_refresh();
-}
-
-// Fill or Framed. Nothing to judge first, unlike Pictures: either one draws
-// whatever artwork the playing track has.
-static void screensaver_style_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	screensaver_set_style((screensaver_style_t)(intptr_t)lv_event_get_user_data(e));
-	screensaver_refresh();
-}
-
-static void screensaver_viz_style_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	screensaver_set_visualizer_style((screensaver_viz_style_t)(intptr_t)lv_event_get_user_data(e));
-	screensaver_refresh();
-}
-
-static void screensaver_fullscreen_cb(lv_event_t *e) {
-	lv_obj_t *toggle = lv_event_get_target_obj(e);
-	screensaver_set_visualizer_fullscreen(lv_obj_has_state(toggle, LV_STATE_CHECKED));
-}
-
-static void screensaver_layer_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) return;
-	unsigned layer = (unsigned)(intptr_t)lv_event_get_user_data(e);
-	screensaver_set_visualizer_layers(screensaver_visualizer_layers() ^ layer);
-	screensaver_refresh();
 }
 
 // Rotate screen: the picture turns 180 degrees and the touch panel with it.
@@ -564,51 +405,6 @@ static void build_screen_page(gui_config_t *cfg) {
 		}
 	}
 
-	// The screensaver: a picture, the track and the time over everything else
-	// the moment the panel lights back up. A swipe up puts it away. The pills
-	// say where the picture comes from -- the record being played, the card's
-	// own Screensaver folder, or both at once: the visualizer while music
-	// plays and a folder picture while it does not.
-	lv_obj_t *screensaver_card = settingsrow_toggle_pills(container, "screensaver", screensaver_toggle_cb,
-														  &screensaver_switch, &screensaver_pills);
-	screensaver_album_pill =
-		settingsrow_pill(screensaver_pills, "screensaver_source_album", SCREENSAVER_SOURCE_ALBUM, screensaver_source_cb);
-	screensaver_images_pill =
-		settingsrow_pill(screensaver_pills, "screensaver_source_images", SCREENSAVER_SOURCE_IMAGES, screensaver_source_cb);
-	screensaver_auto_pill =
-		settingsrow_pill(screensaver_pills, "screensaver_source_auto", SCREENSAVER_SOURCE_AUTO, screensaver_source_cb);
-	// And how the album is drawn: filling the screen, enlarged to do it, or
-	// framed with margins at its own resolution. In the same card, since it
-	// is a detail of the Album pill above it rather than a setting of its own.
-	lv_obj_t *style_pills = NULL;
-	screensaver_style_group = settingsrow_pills_group(screensaver_card, "screensaver_album_art", &style_pills);
-	screensaver_fill_pill =
-		settingsrow_pill(style_pills, "screensaver_style_fill", SCREENSAVER_STYLE_FILL, screensaver_style_cb);
-	screensaver_framed_pill =
-		settingsrow_pill(style_pills, "screensaver_style_framed", SCREENSAVER_STYLE_FRAMED, screensaver_style_cb);
-
-	screensaver_chevron_row = settingsrow_toggle(container, "screensaver_chevron", &screensaver_chevron_switch,
-												   screensaver_chevron_cb);
-
-	// Settings for the Album and Auto sources; plain folder pictures take
-	// precedence over the visualizer entirely.
-	screensaver_viz_card = settingsrow_toggle_pills(container, "screensaver_visualizer", screensaver_visualizer_cb,
-												  &screensaver_visualizer_switch, &screensaver_viz_pills);
-	for (size_t i = 0; i < sizeof(viz_styles) / sizeof(viz_styles[0]); i++) {
-		screensaver_viz_style_pills[i] = settingsrow_pill(screensaver_viz_pills, viz_styles[i], (int)i,
-														screensaver_viz_style_cb);
-	}
-	lv_obj_t *layer_pills = NULL;
-	screensaver_layers_group = settingsrow_pills_group(screensaver_viz_card, "screensaver_viz_layers", &layer_pills);
-	for (size_t i = 0; i < sizeof(viz_layers) / sizeof(viz_layers[0]); i++) {
-		screensaver_layer_pills[i] = settingsrow_pill(layer_pills, viz_layers[i].label, viz_layers[i].layer,
-												  screensaver_layer_cb);
-	}
-	screensaver_fullscreen_row = settingsrow_toggle(container, "screensaver_viz_fullscreen", &screensaver_fullscreen_switch,
-												  screensaver_fullscreen_cb);
-	if (screensaver_get_visualizer()) lv_obj_add_state(screensaver_visualizer_switch, LV_STATE_CHECKED);
-	screensaver_refresh();
-
 	// Upside down, for holding the player the other way up.
 	settingsrow_toggle(container, "settings_rotate_screen", &rotate_switch, rotate_toggle_cb);
 	if (config_get_int("screen", "rotate_180", 0)) {
@@ -618,8 +414,6 @@ static void build_screen_page(gui_config_t *cfg) {
 	lv_obj_add_event_cb(screensettings_screen, screensettings_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	switcher_attach_back_gesture(screensettings_screen);
 	theme_register_refresh(refresh_brightness_slider);
-	// The pills carry hand-set colours, so a theme change has to repaint them.
-	theme_register_refresh(screensaver_refresh);
 	theme_register_refresh(volume_voltage_refresh);
 }
 
