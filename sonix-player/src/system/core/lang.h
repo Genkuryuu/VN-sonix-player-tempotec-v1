@@ -47,7 +47,7 @@
 // the language list and the date and time come out in it. It is also the first
 // fallback when the language in the settings is not in the directory any more.
 // Without its file the next fallback is Italiano.
-#define LANG_FIRST_BOOT "English"
+#define LANG_FIRST_BOOT "Vietnamese"
 
 // Reads the language named in the settings out of `dir`, and, when that file
 // is not there -- the language was dropped from a later firmware, or the

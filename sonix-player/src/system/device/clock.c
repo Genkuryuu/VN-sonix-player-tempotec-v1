@@ -84,6 +84,7 @@ static const char *const RTC_DEVICES[] = {"/dev/rtc0", "/dev/rtc", "/dev/misc/rt
 // hand-set clock to be right to the minute.
 
 #define TZ_OFFSET_UNKNOWN INT_MIN
+#define TZ_DEFAULT_OFFSET_MINUTES (7 * 60)
 
 // No real timezone is further out than fourteen hours.
 #define TZ_MAX_OFFSET_SECONDS (14 * 3600)
@@ -121,7 +122,7 @@ bool clock_utc_offset_known(void) { return tz_offset_minutes != TZ_OFFSET_UNKNOW
 // The base offset, as picked from the list, which the list compares against to
 // know which row to tick. Daylight saving stays out of it, or enabling it would
 // clear the tick.
-int clock_utc_offset_minutes(void) { return clock_utc_offset_known() ? tz_offset_minutes : 0; }
+int clock_utc_offset_minutes(void) { return clock_utc_offset_known() ? tz_offset_minutes : TZ_DEFAULT_OFFSET_MINUTES; }
 
 // What actually goes to the system.
 static int tz_effective(void) { return tz_offset_minutes + (tz_dst ? DST_MINUTES : 0); }
@@ -168,7 +169,7 @@ void clock_set_automatic(bool on) {
 		// disabled; the network-derived zone is only an overlay.
 		config_set("clock", "auto_timezone", "");
 		config_set_int("clock", "auto_utc_offset_minutes", TZ_OFFSET_UNKNOWN);
-		tz_apply(clock_utc_offset_known() ? tz_effective() : 0);
+		tz_apply(clock_utc_offset_known() ? tz_effective() : TZ_DEFAULT_OFFSET_MINUTES);
 	}
 	config_save();
 	if (on) {
@@ -587,6 +588,13 @@ void clock_init(void) {
 	}
 	long saved_auto_offset = config_get_int("clock", "auto_utc_offset_minutes", TZ_OFFSET_UNKNOWN);
 
+	if (saved_offset != TZ_OFFSET_UNKNOWN && saved_offset >= -TZ_MAX_OFFSET_SECONDS / 60 &&
+		saved_offset <= TZ_MAX_OFFSET_SECONDS / 60) {
+		tz_offset_minutes = (int)saved_offset;
+	} else {
+		tz_offset_minutes = TZ_DEFAULT_OFFSET_MINUTES;
+	}
+
 	if (clock_automatic_enabled() && valid_iana_timezone(saved_auto_zone)) {
 		setenv("TZ", saved_auto_zone, 1);
 		tzset();
@@ -595,12 +603,8 @@ void clock_init(void) {
 			   saved_auto_offset >= -TZ_MAX_OFFSET_SECONDS / 60 &&
 			   saved_auto_offset <= TZ_MAX_OFFSET_SECONDS / 60) {
 		tz_apply((int)saved_auto_offset);
-	} else if (saved_offset != TZ_OFFSET_UNKNOWN && saved_offset >= -TZ_MAX_OFFSET_SECONDS / 60 &&
-			   saved_offset <= TZ_MAX_OFFSET_SECONDS / 60) {
-		tz_offset_minutes = (int)saved_offset;
-		tz_apply(tz_effective());
 	} else {
-		printf("clock: time zone not chosen yet (Settings > Date and time > Time zone)\n");
+		tz_apply(tz_effective());
 	}
 
 	clock_set_flag = config_get_bool("clock", "configured", false);

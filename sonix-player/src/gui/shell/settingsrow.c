@@ -1451,6 +1451,8 @@ lv_obj_t *settingsrow_pills(lv_obj_t *parent, const char *title, lv_obj_t **pill
 
 	lv_obj_t *name = lv_label_create(card);
 	lv_label_set_text(name, tr(title));
+	lv_obj_set_width(name, lv_pct(100));
+	lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(name, &theme_style_text, 0);
 	lv_obj_set_style_text_font(name, row_font(), 0);
 

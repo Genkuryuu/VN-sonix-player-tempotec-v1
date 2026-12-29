@@ -422,7 +422,7 @@ void lang_init(const char *dir) {
 	// are written in: since the move to tags the source holds tags
 	// ("podcast_search_for_a_podcast"), and every language, Italian included,
 	// is a file to load.
-	static const char *const fallbacks[] = {LANG_FIRST_BOOT, "Italiano"};
+	static const char *const fallbacks[] = {LANG_FIRST_BOOT, "English", "Italiano"};
 	for (size_t i = 0; i < sizeof(fallbacks) / sizeof(fallbacks[0]); i++) {
 		if (strcmp(current, fallbacks[i]) == 0) {
 			continue;
