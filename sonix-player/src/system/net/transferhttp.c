@@ -516,8 +516,17 @@ static int vacant(int fd, const char *name) {
 	return errno == ENOENT ? 0 : file_status(errno);
 }
 
-static int upload(transfer_http_t *s, int client, const request_t *r, int dir, const char *name) {
-	int status = vacant(dir, name);
+static int can_publish(int fd, const char *name, bool overwrite) {
+	struct stat info;
+	if (fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0) {
+		if (!overwrite || !S_ISREG(info.st_mode)) return 409;
+		return 0;
+	}
+	return errno == ENOENT ? 0 : file_status(errno);
+}
+
+static int upload(transfer_http_t *s, int client, const request_t *r, int dir, const char *name, bool overwrite) {
+	int status = can_publish(dir, name, overwrite);
 	if (status) return status;
 	struct statvfs fs;
 	if (fstatvfs(dir, &fs) == 0 && fs.f_frsize > 0 &&
@@ -554,7 +563,7 @@ static int upload(transfer_http_t *s, int client, const request_t *r, int dir, c
 	if (!status && fsync(fd) < 0) status = file_status(errno);
 	if (close(fd) < 0 && !status) status = file_status(errno);
 	if (!status && atomic_load(&s->stopping)) status = 400;
-	if (!status) status = vacant(dir, name);
+	if (!status) status = can_publish(dir, name, overwrite);
 	if (!status && renameat(dir, temp, dir, name) == 0) return 201;
 	if (!status) status = file_status(errno);
 	unlinkat(dir, temp, 0);
@@ -657,7 +666,10 @@ static int dispatch(transfer_http_t *s, int client, request_t *r) {
 	int status;
 	if (downloading) status = download(s, client, dir, leaf, head);
 	else if (uploading) {
-		status = upload(s, client, r, dir, leaf);
+		const char *ov_val;
+		size_t ov_len;
+		bool overwrite = query_field(r->query, "overwrite", &ov_val, &ov_len) && ov_len == 1 && *ov_val == '1';
+		status = upload(s, client, r, dir, leaf, overwrite);
 		if (status == 201) {
 			// Publication, not a browser progress reading, is what counts.
 			unsigned due = (uint32_t)now_ms() + UPLOAD_QUIET_MS;

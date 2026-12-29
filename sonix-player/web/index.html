@@ -532,6 +532,19 @@ body.dragging { outline: 3px solid var(--accent); outline-offset: -3px; }
   </div>
 </div>
 
+<!-- confirm: overwrite duplicate upload -->
+<div class="veil" id="overwrite-veil" hidden>
+  <div class="card">
+    <h2>{{File già esistente}}</h2>
+    <p id="overwrite-note"></p>
+    <div class="actions">
+      <button class="btn" id="overwrite-skip">{{Salta}}</button>
+      <button class="btn" id="overwrite-all">{{Sovrascrivi tutto}}</button>
+      <button class="btn accent" id="overwrite-yes">{{Sovrascrivi}}</button>
+    </div>
+  </div>
+</div>
+
 <div class="toasts" id="toasts"></div>
 
 <script>
@@ -795,6 +808,7 @@ document.addEventListener("keydown", function (e) {
   closeMenu();
   $("confirm-veil").hidden = true;
   $("picker-veil").hidden = true;
+  if (!$("overwrite-veil").hidden) { resolveOverwrite("skip"); }
 });
 
 /* --- session and requests ---------------------------------------------- */
@@ -803,8 +817,11 @@ function showPair(note) {
   ++listSerial;
   queue.length = 0;
   madeDirs = Object.create(null);
+  dirCache = Object.create(null);
+  overwriteAll = false;
+  resolveOverwrite("cancel");
   closeMenu();
-  ["prompt", "confirm", "picker"].forEach(function (id) { $(id + "-veil").hidden = true; });
+  ["prompt", "confirm", "picker", "overwrite"].forEach(function (id) { $(id + "-veil").hidden = true; });
   $("files-shell").hidden = true;
   $("pair-panel").hidden = false;
   $("pair-status").textContent = note || "";
@@ -1133,6 +1150,42 @@ $("reload").onclick = function () { load(path); };
 
 var queue = [];
 var uploading = false;
+var overwriteAll = false;
+var overwriteResolve = null;
+var dirCache = Object.create(null);
+
+function resolveOverwrite(choice) {
+  $("overwrite-veil").hidden = true;
+  var fn = overwriteResolve;
+  overwriteResolve = null;
+  if (fn) { fn(choice); }
+}
+
+$("overwrite-skip").onclick = function () { resolveOverwrite("skip"); };
+$("overwrite-all").onclick = function () { resolveOverwrite("all"); };
+$("overwrite-yes").onclick = function () { resolveOverwrite("one"); };
+
+function askOverwrite(fileName, hasMore) {
+  return new Promise(function (resolve) {
+    overwriteResolve = resolve;
+    $("overwrite-note").textContent = fill('{{js|"{1}" esiste già in questa cartella. Vuoi sovrascriverlo?}}', fileName);
+    $("overwrite-all").hidden = !hasMore;
+    $("overwrite-veil").hidden = false;
+    $("overwrite-yes").focus();
+  });
+}
+
+function getDirEntries(dir) {
+  if (dirCache[dir]) { return Promise.resolve(dirCache[dir]); }
+  return fetch(endpoint("list", { path: dir, hidden: "1" }))
+    .then(checkResponse)
+    .then(function (res) { return res.json(); })
+    .then(function (data) {
+      var list = (data && data.entries) || [];
+      dirCache[dir] = list;
+      return list;
+    });
+}
 
 /* Folders that have been created (or found already there) during this run, so
    a hundred files out of one album cost one `create` and not a hundred. */
@@ -1198,7 +1251,13 @@ function enqueue(files, fromFolder, target) {
 function pump() {
   if (uploading || $("files-shell").hidden) { return; }
   var job = queue.shift();
-  if (!job) { madeDirs = Object.create(null); load(path); return; }
+  if (!job) {
+    madeDirs = Object.create(null);
+    dirCache = Object.create(null);
+    overwriteAll = false;
+    load(path);
+    return;
+  }
 
   uploading = true;
 
@@ -1221,6 +1280,7 @@ function pump() {
   var cancelled = false;
   card.querySelector(".head2 button").onclick = function () {
     cancelled = true;
+    resolveOverwrite("cancel");
     if (xhr) { xhr.abort(); }
   };
 
@@ -1235,11 +1295,44 @@ function pump() {
     pump();
   };
 
+  var destDir = jobDir(job);
+
   ensureDirs(job)
     .then(function () {
-      if (cancelled || $("files-shell").hidden) { finish(false); return; }
+      if (cancelled || $("files-shell").hidden) { return { action: "cancel" }; }
+      return getDirEntries(destDir).then(function (list) {
+        if (cancelled || $("files-shell").hidden) { return { action: "cancel" }; }
+        var targetLower = job.file.name.toLowerCase();
+        var existing = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name && list[i].name.toLowerCase() === targetLower) {
+            existing = list[i];
+            break;
+          }
+        }
+        if (!existing) { return { action: "upload", overwrite: false }; }
+        if (existing.dir) { return { action: "conflict" }; }
+        if (overwriteAll) { return { action: "upload", overwrite: true }; }
+        return askOverwrite(job.file.name, queue.length > 0).then(function (choice) {
+          if (choice === "all") { overwriteAll = true; return { action: "upload", overwrite: true }; }
+          if (choice === "one") { return { action: "upload", overwrite: true }; }
+          if (choice === "skip") { return { action: "skip" }; }
+          return { action: "cancel" };
+        });
+      });
+    })
+    .then(function (decision) {
+      if (cancelled || $("files-shell").hidden || decision.action === "cancel") { finish(false); return; }
+      if (decision.action === "conflict") { finish(false, statusMessage(409)); return; }
+      if (decision.action === "skip") {
+        toast(fill("{{js|{1} saltato}}", job.file.name));
+        finish(false);
+        return;
+      }
+      var params = { path: destDir + job.file.name };
+      if (decision.overwrite) { params.overwrite = "1"; }
       xhr = new XMLHttpRequest();
-      xhr.open("PUT", endpoint("upload", { path: jobDir(job) + job.file.name }));
+      xhr.open("PUT", endpoint("upload", params));
       xhr.setRequestHeader("X-Sonix-Transfer", "1");
       xhr.upload.onprogress = function (e) {
         if (!e.lengthComputable || !e.total) { return; }
@@ -1249,10 +1342,25 @@ function pump() {
       };
       xhr.onload = function () {
         if (xhr.status === 401) { showPair(); finish(false); }
-        else if (xhr.status === 201) { finish(true); }
+        else if (xhr.status === 201) {
+          if (dirCache[destDir]) {
+            var low = job.file.name.toLowerCase();
+            var found = dirCache[destDir].some(function (e) { return e.name && e.name.toLowerCase() === low; });
+            if (!found) { dirCache[destDir].push({ name: job.file.name, dir: false }); }
+          }
+          finish(true);
+        }
         else { finish(false, statusMessage(xhr.status)); }
       };
-      xhr.onerror = function () { connectionLost(); finish(false); };
+      xhr.onerror = function () {
+        fetch(endpoint("list", { path: path, hidden: showHidden ? "1" : "0" }))
+          .then(function (res) {
+            if (res.status === 401) { showPair(); finish(false); }
+            else if (res.ok) { finish(false, "{{js|Trasferimento interrotto}}"); }
+            else { finish(false, statusMessage(res.status)); }
+          })
+          .catch(function () { connectionLost(); finish(false); });
+      };
       xhr.onabort = function () { finish(false); };
       // Raw File bytes: the player streams to microSD without buffering the
       // album or parsing a multipart form. XHR still provides upload progress.

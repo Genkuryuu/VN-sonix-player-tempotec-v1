@@ -482,8 +482,19 @@ static void hs_timer_cb(lv_timer_t *t) {
 	}
 }
 
+static void hs_slide_cleanup(void);
+static void hs_slide_exec_x(void *var, int32_t v);
+static void hs_slide_exec_y(void *var, int32_t v);
+
 static void hs_screen_loaded_cb(lv_event_t *e) {
 	(void)e;
+	if (hs_content) {
+		lv_anim_delete(hs_content, hs_slide_exec_x);
+		lv_anim_delete(hs_content, hs_slide_exec_y);
+		hs_slide_anim_running = false;
+		hs_slide_cleanup();
+		lv_obj_set_pos(hs_content, 0, 0);
+	}
 	if (!hs_lock_is_visible() && hs_content && lv_obj_get_parent(hs_content) != homescreen_screen) {
 		lv_obj_set_parent(hs_content, homescreen_screen);
 	}
@@ -505,8 +516,8 @@ static void hs_screen_unloaded_cb(lv_event_t *e) {
 
 // ---------------------------------------------------------------------------
 // Button-free directional drag & slide animation on homescreen_screen
-//   - Swipe Up   -> Main Menu slides up from bottom (follows finger)
-//   - Swipe Left -> Main Menu slides in leftward (follows finger)
+//   - Swipe Up   -> Home Screen (hs_content) slides upward, revealing Main Menu
+//   - Swipe Left -> Home Screen (hs_content) slides leftward, revealing Main Menu
 // ---------------------------------------------------------------------------
 
 static void hs_slide_cleanup(void) {
@@ -522,7 +533,7 @@ static void hs_slide_cleanup(void) {
 
 static bool hs_slide_build(void) {
 	hs_slide_cleanup();
-	if (!main_menu_screen) {
+	if (!main_menu_screen || !hs_content) {
 		return false;
 	}
 
@@ -533,8 +544,9 @@ static bool hs_slide_build(void) {
 		return false;
 	}
 
-	hs_slide_panel = lv_obj_create(lv_layer_top());
+	hs_slide_panel = lv_obj_create(homescreen_screen);
 	lv_obj_remove_style_all(hs_slide_panel);
+	lv_obj_set_pos(hs_slide_panel, 0, 0);
 	lv_obj_set_size(hs_slide_panel, panel_w, panel_h);
 	lv_obj_set_scrollable(hs_slide_panel, false);
 	lv_obj_set_clickable(hs_slide_panel, false);
@@ -578,28 +590,40 @@ static void hs_slide_commit_done(lv_anim_t *a) {
 	(void)a;
 	hs_sync_display_mode(false, false);
 	switch_screen(main_menu_screen);
+	if (hs_content) {
+		lv_obj_set_pos(hs_content, 0, 0);
+	}
 	hs_slide_cleanup();
 	hs_slide_anim_running = false;
 }
 
 static void hs_slide_cancel_done(lv_anim_t *a) {
 	(void)a;
+	if (hs_content) {
+		lv_obj_set_pos(hs_content, 0, 0);
+	}
 	hs_slide_cleanup();
 	hs_slide_anim_running = false;
 }
 
 static void hs_slide_finish(int mode, int from, int to, bool commit) {
-	if (!hs_slide_panel) {
+	if (!hs_slide_panel || !hs_content) {
 		hs_slide_anim_running = false;
+		if (hs_content) {
+			lv_obj_set_pos(hs_content, 0, 0);
+		}
 		if (commit) {
+			hs_sync_display_mode(false, false);
 			switch_screen(main_menu_screen);
 		}
 		return;
 	}
+	lv_anim_delete(hs_content, hs_slide_exec_x);
+	lv_anim_delete(hs_content, hs_slide_exec_y);
 	hs_slide_anim_running = true;
 	lv_anim_t a;
 	lv_anim_init(&a);
-	lv_anim_set_var(&a, hs_slide_panel);
+	lv_anim_set_var(&a, hs_content);
 	lv_anim_set_exec_cb(&a, mode == HS_DRAG_UP ? hs_slide_exec_y : hs_slide_exec_x);
 	lv_anim_set_values(&a, from, to);
 	lv_anim_set_duration(&a, HS_SLIDE_ANIM_MS);
@@ -655,11 +679,11 @@ static void hs_swipe_cb(lv_event_t *e) {
 				return;
 			}
 		}
-		if (hs_slide_panel) {
+		if (hs_content) {
 			if (hs_drag_mode == HS_DRAG_UP) {
-				lv_obj_set_pos(hs_slide_panel, 0, clamp_int(panel_h + dy, 0, panel_h));
+				lv_obj_set_pos(hs_content, 0, clamp_int(dy, -panel_h, 0));
 			} else if (hs_drag_mode == HS_DRAG_LEFT) {
-				lv_obj_set_pos(hs_slide_panel, clamp_int(panel_w + dx, 0, panel_w), 0);
+				lv_obj_set_pos(hs_content, clamp_int(dx, -panel_w, 0), 0);
 			}
 		}
 		return;
@@ -678,14 +702,14 @@ static void hs_swipe_cb(lv_event_t *e) {
 					hs_swipe_consumed = true;
 					int fm = fast_up ? HS_DRAG_UP : HS_DRAG_LEFT;
 					if (hs_slide_build()) {
+						lv_obj_set_pos(hs_content, 0, 0);
 						if (fm == HS_DRAG_UP) {
-							lv_obj_set_pos(hs_slide_panel, 0, panel_h);
-							hs_slide_finish(HS_DRAG_UP, panel_h, 0, true);
+							hs_slide_finish(HS_DRAG_UP, 0, -panel_h, true);
 						} else {
-							lv_obj_set_pos(hs_slide_panel, panel_w, 0);
-							hs_slide_finish(HS_DRAG_LEFT, panel_w, 0, true);
+							hs_slide_finish(HS_DRAG_LEFT, 0, -panel_w, true);
 						}
 					} else {
+						hs_sync_display_mode(false, false);
 						switch_screen(main_menu_screen);
 					}
 				}
@@ -694,13 +718,13 @@ static void hs_swipe_cb(lv_event_t *e) {
 		}
 
 		if (mode == HS_DRAG_UP) {
-			int cur = clamp_int(panel_h + dy, 0, panel_h);
+			int cur = clamp_int(dy, -panel_h, 0);
 			bool commit = (code == LV_EVENT_RELEASED) && (-dy > panel_h / 5);
-			hs_slide_finish(HS_DRAG_UP, cur, commit ? 0 : panel_h, commit);
+			hs_slide_finish(HS_DRAG_UP, cur, commit ? -panel_h : 0, commit);
 		} else {
-			int cur = clamp_int(panel_w + dx, 0, panel_w);
+			int cur = clamp_int(dx, -panel_w, 0);
 			bool commit = (code == LV_EVENT_RELEASED) && (-dx > panel_w / 5);
-			hs_slide_finish(HS_DRAG_LEFT, cur, commit ? 0 : panel_w, commit);
+			hs_slide_finish(HS_DRAG_LEFT, cur, commit ? -panel_w : 0, commit);
 		}
 	}
 }
@@ -862,6 +886,12 @@ bool homescreen_wake_prepare(void) {
 	if (!hs_content || !hs_lock_overlay) {
 		return false;
 	}
+	lv_anim_delete(hs_content, hs_slide_exec_x);
+	lv_anim_delete(hs_content, hs_slide_exec_y);
+	hs_slide_anim_running = false;
+	hs_slide_cleanup();
+	lv_obj_set_pos(hs_content, 0, 0);
+
 	bool waking = power_screen_is_on();
 	if (!hs_enabled || !hs_wake_lock) {
 		if (hs_lock_is_visible()) {
