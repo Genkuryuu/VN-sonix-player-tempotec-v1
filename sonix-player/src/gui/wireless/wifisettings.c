@@ -11,6 +11,7 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/keyboard.h"
 #include "src/gui/shell/popover.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/spinner.h"
 #include "src/gui/shell/switcher.h"
@@ -430,14 +431,11 @@ static void add_row(lv_obj_t *parent, const wifi_network_t *net, bool with_menu)
 
 	lv_obj_t *name = lv_label_create(text);
 	lv_label_set_text(name, net->ssid);
-	lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(name, lv_pct(100));
-	// Pinned to one line's worth of height. LV_LABEL_LONG_DOT wraps first and
-	// only puts the dots at the end of the last line that fits, so an unpinned
-	// long SSID takes two lines and pushes the row's second line out of shape.
 	lv_obj_set_height(name, lv_font_get_line_height(&font_ui_24));
 	lv_obj_add_style(name, &theme_style_text, 0);
 	lv_obj_set_style_text_font(name, &font_ui_24, 0);
+	scrolltext_apply(name);
 
 	const char *state = NULL;
 	if (net->current) {
