@@ -975,6 +975,7 @@ static void glass_bg_show(void) {
 	if (w > 0) {
 		lv_label_set_long_mode(glass_bg_value, LV_LABEL_LONG_DOT);
 		lv_obj_set_width(glass_bg_value, w * 55 / 100);
+		lv_obj_set_style_text_align(glass_bg_value, LV_TEXT_ALIGN_RIGHT, 0);
 		lv_obj_align(glass_bg_value, LV_ALIGN_RIGHT_MID, 0, 0);
 	}
 	if (glass_crop_value) {
@@ -983,6 +984,14 @@ static void glass_bg_show(void) {
 		char buf[64];
 		snprintf(buf, sizeof(buf), "%s \xC2\xB7 %d%%", tr(fit == GLASSBG_FIT_COVER ? "homescreen_fit_cover" : "homescreen_fit_contain"), zoom);
 		lv_label_set_text(glass_crop_value, buf);
+		lv_obj_t *crop_row = lv_obj_get_parent(glass_crop_value);
+		int32_t cw = lv_obj_get_content_width(crop_row);
+		if (cw > 0) {
+			lv_label_set_long_mode(glass_crop_value, LV_LABEL_LONG_DOT);
+			lv_obj_set_width(glass_crop_value, cw * 62 / 100);
+			lv_obj_set_style_text_align(glass_crop_value, LV_TEXT_ALIGN_RIGHT, 0);
+			lv_obj_align(glass_crop_value, LV_ALIGN_RIGHT_MID, 0, 0);
+		}
 	}
 }
 
