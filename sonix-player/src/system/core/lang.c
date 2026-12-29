@@ -248,7 +248,22 @@ static void path_for(char *out, size_t out_size, const char *name) {
 static const table_t *from_table;
 static const table_t *to_table;
 
+static bool is_pure_digits(const char *s) {
+	if (!s || !s[0]) {
+		return false;
+	}
+	for (; *s; s++) {
+		if (*s < '0' || *s > '9') {
+			return false;
+		}
+	}
+	return true;
+}
+
 static const char *convert_text(const char *shown) {
+	if (is_pure_digits(shown)) {
+		return shown;
+	}
 	const char *key = table_find_by_value(from_table, shown);
 	if (!key) {
 		key = shown; // already the source language
