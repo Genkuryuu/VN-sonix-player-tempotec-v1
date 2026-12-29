@@ -13,6 +13,7 @@
 #include "src/gui/shell/glassbg.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
@@ -41,12 +42,14 @@ enum {
 
 static int panel_w = 240, panel_h = 320;
 static bool hs_enabled = true;
+static bool hs_clock_widget = true;
 static int hs_clock_style = HS_CLOCK_A;
 static bool hs_mini_player_on = true;
 
 // Home screen widgets
 static lv_obj_t *hs_bg_img;
 static lv_obj_t *hs_clock_a_box;
+static lv_obj_t *hs_clock_a_time_shadow;
 static lv_obj_t *hs_clock_a_time;
 static lv_obj_t *hs_clock_a_date;
 static lv_obj_t *hs_clock_b_box;
@@ -69,6 +72,7 @@ static int last_clock_key = -1;
 
 // Home screen settings widgets
 static lv_obj_t *set_enable_sw;
+static lv_obj_t *set_clock_widget_sw;
 static lv_obj_t *set_clock_pills[HS_CLOCK_COUNT];
 static lv_obj_t *set_np_sw;
 
@@ -98,12 +102,14 @@ static int clamp_int(int v, int lo, int hi) {
 
 static void hs_load_config(void) {
 	hs_enabled = config_get_bool("homescreen", "enabled", true);
+	hs_clock_widget = config_get_bool("homescreen", "clock_widget", true);
 	hs_clock_style = clamp_int((int)config_get_int("homescreen", "clock_style", HS_CLOCK_A), 0, HS_CLOCK_COUNT - 1);
 	hs_mini_player_on = config_get_bool("homescreen", "mini_player", true);
 }
 
 static void hs_save_config(void) {
 	config_set_bool("homescreen", "enabled", hs_enabled);
+	config_set_bool("homescreen", "clock_widget", hs_clock_widget);
 	config_set_int("homescreen", "clock_style", hs_clock_style);
 	config_set_bool("homescreen", "mini_player", hs_mini_player_on);
 	config_save();
@@ -208,9 +214,9 @@ static void render_analog_dial(int hour, int minute, int second) {
 			lv_color32_t px = {0, 0, 0, 0};
 			if (d2 <= r_rim * r_rim) {
 				if (d2 <= (r_bg - 1.5f) * (r_bg - 1.5f)) {
-					px.red = 16; px.green = 20; px.blue = 34; px.alpha = 122;
+					px.red = 12; px.green = 16; px.blue = 28; px.alpha = 132;
 				} else {
-					px.red = 255; px.green = 255; px.blue = 255; px.alpha = 78;
+					px.red = 255; px.green = 255; px.blue = 255; px.alpha = 86;
 				}
 			}
 			analog_pixels[y * ANALOG_SZ + x] = px;
@@ -231,17 +237,17 @@ static void render_analog_dial(int hour, int minute, int second) {
 	int h_idx = ((hour % 12) * 5 + minute / 12) % 60;
 	float hsx = (float)SIN60[h_idx] / 1024.0f;
 	float hsy = -(float)SIN60[(h_idx + 15) % 60] / 1024.0f;
-	draw_capsule(c, c, c + hsx * 30.0f, c + hsy * 30.0f, 2.0f, 255, 255, 255, 255);
+	draw_capsule(c, c, c + hsx * 30.0f, c + hsy * 30.0f, 2.2f, 255, 255, 255, 255);
 
 	int m_idx = minute % 60;
 	float msx = (float)SIN60[m_idx] / 1024.0f;
 	float msy = -(float)SIN60[(m_idx + 15) % 60] / 1024.0f;
-	draw_capsule(c, c, c + msx * 42.0f, c + msy * 42.0f, 1.4f, 125, 211, 252, 255);
+	draw_capsule(c, c, c + msx * 42.0f, c + msy * 42.0f, 1.4f, 255, 255, 255, 240);
 
 	int s_idx = second % 60;
 	float ssx = (float)SIN60[s_idx] / 1024.0f;
 	float ssy = -(float)SIN60[(s_idx + 15) % 60] / 1024.0f;
-	draw_capsule(c - ssx * 8.0f, c - ssy * 8.0f, c + ssx * 46.0f, c + ssy * 46.0f, 0.8f, 244, 114, 182, 255);
+	draw_capsule(c - ssx * 8.0f, c - ssy * 8.0f, c + ssx * 46.0f, c + ssy * 46.0f, 0.8f, 255, 255, 255, 185);
 
 	draw_capsule(c, c, c, c, 3.2f, 255, 255, 255, 255);
 
@@ -261,14 +267,15 @@ static void format_date_str(const struct tm *tm_now, char *out, size_t out_sz) {
 		"homescreen_day_sat",
 	};
 	int wday = (tm_now->tm_wday >= 0 && tm_now->tm_wday < 7) ? tm_now->tm_wday : 0;
-	snprintf(out, out_sz, "%s, %d/%02d", tr(DAY_KEYS[wday]), tm_now->tm_mday, tm_now->tm_mon + 1);
+	snprintf(out, out_sz, "%s, %02d/%02d/%04d", tr(DAY_KEYS[wday]), tm_now->tm_mday, tm_now->tm_mon + 1,
+			 tm_now->tm_year + 1900);
 }
 
 static void hs_apply_clock_visibility(void) {
 	if (!hs_clock_a_box) return;
-	lv_obj_set_hidden(hs_clock_a_box, hs_clock_style != HS_CLOCK_A);
-	lv_obj_set_hidden(hs_clock_b_box, hs_clock_style != HS_CLOCK_B);
-	lv_obj_set_hidden(hs_clock_c_box, hs_clock_style != HS_CLOCK_C);
+	lv_obj_set_hidden(hs_clock_a_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_A);
+	lv_obj_set_hidden(hs_clock_b_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_B);
+	lv_obj_set_hidden(hs_clock_c_box, !hs_clock_widget || hs_clock_style != HS_CLOCK_C);
 }
 
 static void hs_update_clock(bool force) {
@@ -298,6 +305,7 @@ static void hs_update_clock(bool force) {
 	snprintf(hh, sizeof(hh), "%02d", disp_h);
 	snprintf(mm, sizeof(mm), "%02d", local.tm_min);
 
+	if (hs_clock_a_time_shadow) lv_label_set_text(hs_clock_a_time_shadow, hm);
 	if (hs_clock_a_time) lv_label_set_text(hs_clock_a_time, hm);
 	if (hs_clock_a_date) lv_label_set_text(hs_clock_a_date, date_buf);
 	if (hs_clock_b_hour) lv_label_set_text(hs_clock_b_hour, hh);
@@ -305,10 +313,10 @@ static void hs_update_clock(bool force) {
 	if (hs_clock_b_date) lv_label_set_text(hs_clock_b_date, date_buf);
 	if (hs_clock_c_label) {
 		char combo[72];
-		snprintf(combo, sizeof(combo), "%s  \xC2\xB7  %s", hm, date_buf);
+		snprintf(combo, sizeof(combo), "%s \xC2\xB7 %s", hm, date_buf);
 		lv_label_set_text(hs_clock_c_label, combo);
 	}
-	if (hs_clock_style == HS_CLOCK_C) {
+	if (hs_clock_widget && hs_clock_style == HS_CLOCK_C) {
 		render_analog_dial(local.tm_hour, local.tm_min, local.tm_sec);
 	}
 }
@@ -332,8 +340,8 @@ static void hs_update_now_playing(void) {
 		if (slash) title = slash + 1;
 	}
 	const char *artist = st.metadata.artist[0] ? st.metadata.artist : "";
-	lv_label_set_text(hs_np_title, title);
-	lv_label_set_text(hs_np_artist, artist);
+	scrolltext_set(hs_np_title, title);
+	scrolltext_set(hs_np_artist, artist);
 	lv_obj_set_hidden(hs_np_artist, artist[0] == '\0');
 	lv_image_set_src(hs_np_icon, st.status == AUDIO_STATUS_PLAYING ? &icon_pause : &icon_play);
 	lv_obj_set_hidden(hs_np_pill, false);
@@ -575,6 +583,10 @@ static void hs_refresh_settings_summary(void) {
 		if (hs_enabled) lv_obj_add_state(set_enable_sw, LV_STATE_CHECKED);
 		else lv_obj_remove_state(set_enable_sw, LV_STATE_CHECKED);
 	}
+	if (set_clock_widget_sw) {
+		if (hs_clock_widget) lv_obj_add_state(set_clock_widget_sw, LV_STATE_CHECKED);
+		else lv_obj_remove_state(set_clock_widget_sw, LV_STATE_CHECKED);
+	}
 	if (set_np_sw) {
 		if (hs_mini_player_on) lv_obj_add_state(set_np_sw, LV_STATE_CHECKED);
 		else lv_obj_remove_state(set_np_sw, LV_STATE_CHECKED);
@@ -590,6 +602,13 @@ static void set_enable_cb(lv_event_t *e) {
 	hs_enabled = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
 	hs_save_config();
 	theme_repaint();
+}
+
+static void set_clock_widget_cb(lv_event_t *e) {
+	hs_clock_widget = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+	hs_save_config();
+	hs_apply_clock_visibility();
+	hs_update_clock(true);
 }
 
 static void set_clock_pill_cb(lv_event_t *e) {
@@ -616,6 +635,30 @@ static void hs_refresh_theme(void) {
 // ---------------------------------------------------------------------------
 // Screen builders
 // ---------------------------------------------------------------------------
+
+static void style_clock_card(lv_obj_t *card, int radius, int pad_h, int pad_v) {
+	lv_obj_set_style_bg_color(card, lv_color_make(12, 16, 28), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_50, 0);
+	lv_obj_set_style_border_color(card, lv_color_white(), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_30, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
+	lv_obj_set_style_radius(card, radius, 0);
+	lv_obj_set_style_pad_hor(card, pad_h, 0);
+	lv_obj_set_style_pad_ver(card, pad_v, 0);
+	lv_obj_set_scrollable(card, false);
+	lv_obj_set_clickable(card, false);
+}
+
+static lv_obj_t *add_clock_divider(lv_obj_t *parent, int width) {
+	lv_obj_t *line = lv_obj_create(parent);
+	lv_obj_remove_style_all(line);
+	lv_obj_set_size(line, width, 1);
+	lv_obj_set_style_bg_color(line, lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(line, LV_OPA_20, 0);
+	lv_obj_set_scrollable(line, false);
+	lv_obj_set_clickable(line, false);
+	return line;
+}
 
 static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_style_bg_color(homescreen_screen, lv_color_make(9, 11, 16), 0);
@@ -644,66 +687,74 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(top_strip, LV_OPA_30, 0);
 	lv_obj_set_clickable(top_strip, false);
 
-	// --- Clock Style A (Modern horizontal) ---
+	// --- Clock Style A (Modern horizontal inside glass card) ---
 	hs_clock_a_box = lv_obj_create(homescreen_screen);
 	lv_obj_remove_style_all(hs_clock_a_box);
-	lv_obj_set_size(hs_clock_a_box, cfg->screen_width, LV_SIZE_CONTENT);
+	lv_obj_set_size(hs_clock_a_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_style_min_width(hs_clock_a_box, 188, 0);
 	lv_obj_align(hs_clock_a_box, LV_ALIGN_CENTER, 0, -24);
+	style_clock_card(hs_clock_a_box, 16, 16, 10);
 	lv_obj_set_flex_flow(hs_clock_a_box, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(hs_clock_a_box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_row(hs_clock_a_box, 8, 0);
-	lv_obj_set_clickable(hs_clock_a_box, false);
+	lv_obj_set_style_pad_row(hs_clock_a_box, 5, 0);
 
-	hs_clock_a_time = lv_label_create(hs_clock_a_box);
+	lv_obj_t *time_wrap = lv_obj_create(hs_clock_a_box);
+	lv_obj_remove_style_all(time_wrap);
+	lv_obj_set_size(time_wrap, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_scrollable(time_wrap, false);
+	lv_obj_set_clickable(time_wrap, false);
+
+	hs_clock_a_time_shadow = lv_label_create(time_wrap);
+	lv_obj_add_flag(hs_clock_a_time_shadow, LV_OBJ_FLAG_FLOATING);
+	lv_obj_align(hs_clock_a_time_shadow, LV_ALIGN_CENTER, 1, 1);
+	lv_obj_set_style_text_font(hs_clock_a_time_shadow, &font_ui_64_bold, 0);
+	lv_obj_set_style_text_color(hs_clock_a_time_shadow, lv_color_black(), 0);
+	lv_obj_set_style_text_opa(hs_clock_a_time_shadow, LV_OPA_60, 0);
+	lv_obj_set_clickable(hs_clock_a_time_shadow, false);
+
+	hs_clock_a_time = lv_label_create(time_wrap);
 	lv_obj_set_style_text_font(hs_clock_a_time, &font_ui_64_bold, 0);
 	lv_obj_set_style_text_color(hs_clock_a_time, lv_color_white(), 0);
 	lv_obj_set_clickable(hs_clock_a_time, false);
 
-	lv_obj_t *date_pill = lv_obj_create(hs_clock_a_box);
-	lv_obj_remove_style_all(date_pill);
-	lv_obj_set_size(date_pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-	lv_obj_set_style_bg_color(date_pill, lv_color_make(12, 16, 30), 0);
-	lv_obj_set_style_bg_opa(date_pill, LV_OPA_50, 0);
-	lv_obj_set_style_border_color(date_pill, lv_color_white(), 0);
-	lv_obj_set_style_border_opa(date_pill, LV_OPA_30, 0);
-	lv_obj_set_style_border_width(date_pill, 1, 0);
-	lv_obj_set_style_radius(date_pill, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_pad_hor(date_pill, 12, 0);
-	lv_obj_set_style_pad_ver(date_pill, 3, 0);
-	lv_obj_set_clickable(date_pill, false);
+	add_clock_divider(hs_clock_a_box, 148);
 
-	hs_clock_a_date = lv_label_create(date_pill);
+	hs_clock_a_date = lv_label_create(hs_clock_a_box);
 	lv_obj_set_style_text_font(hs_clock_a_date, &font_ui_14, 0);
 	lv_obj_set_style_text_color(hs_clock_a_date, lv_color_white(), 0);
 	lv_obj_set_clickable(hs_clock_a_date, false);
 
-	// --- Clock Style B (2-line colorful) ---
+	// --- Clock Style B (2-line colorful inside glass card) ---
 	hs_clock_b_box = lv_obj_create(homescreen_screen);
 	lv_obj_remove_style_all(hs_clock_b_box);
-	lv_obj_set_size(hs_clock_b_box, cfg->screen_width, LV_SIZE_CONTENT);
-	lv_obj_align(hs_clock_b_box, LV_ALIGN_CENTER, 0, -24);
+	lv_obj_set_size(hs_clock_b_box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_style_min_width(hs_clock_b_box, 178, 0);
+	lv_obj_align(hs_clock_b_box, LV_ALIGN_CENTER, 0, -22);
+	style_clock_card(hs_clock_b_box, 16, 18, 10);
 	lv_obj_set_flex_flow(hs_clock_b_box, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(hs_clock_b_box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_row(hs_clock_b_box, 0, 0);
-	lv_obj_set_clickable(hs_clock_b_box, false);
+	lv_obj_set_style_pad_row(hs_clock_b_box, 2, 0);
 
 	hs_clock_b_hour = lv_label_create(hs_clock_b_box);
-	lv_obj_set_style_text_font(hs_clock_b_hour, &font_ui_72, 0);
+	lv_obj_set_style_text_font(hs_clock_b_hour, &font_ui_64_bold, 0);
 	lv_obj_set_style_text_color(hs_clock_b_hour, lv_color_make(186, 230, 253), 0);
 	lv_obj_set_clickable(hs_clock_b_hour, false);
 
 	hs_clock_b_min = lv_label_create(hs_clock_b_box);
-	lv_obj_set_style_text_font(hs_clock_b_min, &font_ui_72, 0);
+	lv_obj_set_style_text_font(hs_clock_b_min, &font_ui_64_bold, 0);
 	lv_obj_set_style_text_color(hs_clock_b_min, lv_color_make(249, 168, 212), 0);
 	lv_obj_set_clickable(hs_clock_b_min, false);
+
+	lv_obj_t *b_div = add_clock_divider(hs_clock_b_box, 140);
+	lv_obj_set_style_margin_top(b_div, 3, 0);
+	lv_obj_set_style_margin_bottom(b_div, 2, 0);
 
 	hs_clock_b_date = lv_label_create(hs_clock_b_box);
 	lv_obj_set_style_text_font(hs_clock_b_date, &font_ui_14, 0);
 	lv_obj_set_style_text_color(hs_clock_b_date, lv_color_white(), 0);
-	lv_obj_set_style_pad_top(hs_clock_b_date, 6, 0);
 	lv_obj_set_clickable(hs_clock_b_date, false);
 
-	// --- Clock Style C (Analog frosted dial + digital readout) ---
+	// --- Clock Style C (Analog frosted dial + digital readout pill) ---
 	memset(&analog_dsc, 0, sizeof(analog_dsc));
 	analog_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
 	analog_dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
@@ -726,7 +777,12 @@ static void build_home_screen(gui_config_t *cfg) {
 	lv_image_set_src(hs_clock_c_img, &analog_dsc);
 	lv_obj_set_clickable(hs_clock_c_img, false);
 
-	hs_clock_c_label = lv_label_create(hs_clock_c_box);
+	lv_obj_t *c_pill = lv_obj_create(hs_clock_c_box);
+	lv_obj_remove_style_all(c_pill);
+	lv_obj_set_size(c_pill, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	style_clock_card(c_pill, 12, 10, 5);
+
+	hs_clock_c_label = lv_label_create(c_pill);
 	lv_obj_set_style_text_font(hs_clock_c_label, &font_ui_14, 0);
 	lv_obj_set_style_text_color(hs_clock_c_label, lv_color_white(), 0);
 	lv_obj_set_clickable(hs_clock_c_label, false);
@@ -766,17 +822,19 @@ static void build_home_screen(gui_config_t *cfg) {
 
 	hs_np_title = lv_label_create(np_text);
 	lv_obj_set_width(hs_np_title, lv_pct(100));
-	lv_label_set_long_mode(hs_np_title, LV_LABEL_LONG_DOT);
+	lv_obj_set_height(hs_np_title, lv_font_get_line_height(&font_ui_14));
 	lv_obj_set_style_text_font(hs_np_title, &font_ui_14, 0);
 	lv_obj_set_style_text_color(hs_np_title, lv_color_white(), 0);
 	lv_obj_set_clickable(hs_np_title, false);
+	scrolltext_apply(hs_np_title);
 
 	hs_np_artist = lv_label_create(np_text);
 	lv_obj_set_width(hs_np_artist, lv_pct(100));
-	lv_label_set_long_mode(hs_np_artist, LV_LABEL_LONG_DOT);
+	lv_obj_set_height(hs_np_artist, lv_font_get_line_height(&font_ui_14));
 	lv_obj_set_style_text_font(hs_np_artist, &font_ui_14, 0);
 	lv_obj_set_style_text_color(hs_np_artist, lv_color_make(200, 210, 230), 0);
 	lv_obj_set_clickable(hs_np_artist, false);
+	scrolltext_apply(hs_np_artist);
 
 	lv_obj_t *cue = lv_obj_create(homescreen_screen);
 	lv_obj_remove_style_all(cue);
@@ -798,6 +856,7 @@ static void build_settings_screen(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(homescreen_settings_screen, cfg, "homescreen_title");
 
 	settingsrow_toggle(container, "homescreen_enable", &set_enable_sw, set_enable_cb);
+	settingsrow_toggle(container, "homescreen_clock_widget", &set_clock_widget_sw, set_clock_widget_cb);
 
 	lv_obj_t *pills_row = NULL;
 	settingsrow_pills(container, "homescreen_clock_style", &pills_row);

@@ -20,6 +20,7 @@
 #include "src/gui/shell/main_menu_icons.h"
 #include "src/gui/shell/morepage.h"
 #include "src/gui/settings/settings.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/streaming/streaming.h"
@@ -117,16 +118,6 @@ static void fit_menu_icon(lv_obj_t *image, const lv_image_dsc_t *source, int siz
 					LV_MAX(1, (int)source->header.h * size / max_side));
 	lv_image_set_inner_align(image, LV_IMAGE_ALIGN_CENTER);
 	lv_image_set_scale(image, (uint32_t)(LV_SCALE_NONE * size / max_side));
-}
-
-static void set_label_if_changed(lv_obj_t *label, const char *text) {
-	if (!label || !text) {
-		return;
-	}
-	const char *current = lv_label_get_text(label);
-	if (!current || strcmp(current, text) != 0) {
-		lv_label_set_text(label, text);
-	}
 }
 
 // The home tagline and the live artist line wear the accent when Liquid Glass
@@ -421,8 +412,8 @@ static void main_menu_refresh_now_playing(void) {
 		lv_obj_update_layout(mini_player);
 		lv_obj_align_to(mini_player_halo, mini_player_icon, LV_ALIGN_CENTER, 0, 0);
 	}
-	set_label_if_changed(mini_player_title, title ? title : "");
-	set_label_if_changed(mini_player_subtitle, artist);
+	scrolltext_set(mini_player_title, title ? title : "");
+	scrolltext_set(mini_player_subtitle, artist);
 	// The artist line takes the accent under Liquid Glass + Dynamic tint; the
 	// title above it keeps the primary ink. Refreshed here so it follows both
 	// the live track and a theme/tint change (refresh_theme calls this too).
@@ -628,16 +619,16 @@ void main_menu_init(gui_config_t *cfg) {
 	lv_obj_set_flex_grow(copy, 0);
 
 	mini_player_title = lv_label_create(copy);
-	lv_label_set_long_mode(mini_player_title, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(mini_player_title, lv_pct(100));
 	lv_obj_add_style(mini_player_title, &theme_style_text, 0);
 	lv_obj_set_style_text_font(mini_player_title, &font_ui_14, 0);
+	scrolltext_apply(mini_player_title);
 
 	mini_player_subtitle = lv_label_create(copy);
-	lv_label_set_long_mode(mini_player_subtitle, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(mini_player_subtitle, lv_pct(100));
 	lv_obj_add_style(mini_player_subtitle, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(mini_player_subtitle, &font_ui_14, 0);
+	scrolltext_apply(mini_player_subtitle);
 
 	lv_obj_t *mini_chevron = lv_image_create(mini_player);
 	lv_image_set_src(mini_chevron, &icon_chevron_right);
