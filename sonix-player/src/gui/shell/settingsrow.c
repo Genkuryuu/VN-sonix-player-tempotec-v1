@@ -269,10 +269,14 @@ lv_obj_t *settingsrow_page(lv_obj_t *screen, gui_config_t *cfg, const char *titl
 // words fit; only a name too long even at the smallest step (an album title out
 // of a tag, say) still gets the ellipsis.
 static void fit_title(lv_obj_t *label, int width) {
-	// Down to 24, because headings such as "Opzioni di visualizzazione" do not
-	// fit at 26 either, and an ellipsis in a page title tells the reader
-	// nothing.
-	static lv_font_t *const STEPS[] = {&font_ui_32, &font_ui_28, &font_ui_26, &font_ui_24};
+	// Down to 24 on regular panels, and down to 16 on compact 240 px panels
+	// where three corner buttons leave a heading only ~64 px wide.
+	static lv_font_t *const REGULAR_STEPS[] = {&font_ui_32, &font_ui_28, &font_ui_26, &font_ui_24};
+	static lv_font_t *const COMPACT_STEPS[] = {&font_ui_32, &font_ui_28, &font_ui_26, &font_ui_24,
+											   &font_ui_22, &font_ui_20, &font_ui_18, &font_ui_16};
+	lv_font_t *const *steps = compact_rows() ? COMPACT_STEPS : REGULAR_STEPS;
+	const size_t count = compact_rows() ? sizeof(COMPACT_STEPS) / sizeof(COMPACT_STEPS[0])
+										: sizeof(REGULAR_STEPS) / sizeof(REGULAR_STEPS[0]);
 
 	// The text must be sized with the ellipsis out of the way: a
 	// LV_LABEL_LONG_DOT label does not keep the original string, so once LVGL
@@ -288,12 +292,15 @@ static void fit_title(lv_obj_t *label, int width) {
 		return;
 	}
 
-	for (size_t i = 0; i < sizeof(STEPS) / sizeof(STEPS[0]); i++) {
+	for (size_t i = 0; i < count; i++) {
 		lv_point_t size;
-		lv_text_get_size(&size, text, STEPS[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-		if (size.x <= width || i + 1 == sizeof(STEPS) / sizeof(STEPS[0])) {
-			lv_obj_set_style_text_font(label, STEPS[i], 0);
-			lv_obj_set_height(label, lv_font_get_line_height(STEPS[i]));
+		lv_text_get_size(&size, text, steps[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		if (size.x <= width || i + 1 == count) {
+			lv_obj_set_style_text_font(label, steps[i], 0);
+			lv_obj_set_height(label, lv_font_get_line_height(steps[i]));
+			if (i >= 4) {
+				settingsrow_title_realign(label);
+			}
 			break;
 		}
 	}

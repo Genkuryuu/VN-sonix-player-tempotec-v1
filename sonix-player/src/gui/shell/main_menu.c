@@ -264,6 +264,9 @@ static void main_menu_refresh_tiles(void) {
 										 theme()->text_primary, false);
 		}
 		gridpage_set_tile_orientation(menu_grid, i, horizontal);
+		if (i == 1) {
+			gridpage_set_tile_label_lines(menu_grid, i, horizontal ? 2 : 1);
+		}
 
 		lv_obj_set_style_border_width(tile, 0, 0);
 		if (tokyo && !theme_is_liquid_glass()) {

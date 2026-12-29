@@ -535,9 +535,16 @@ void gridpage_set_tile_label_lines(lv_obj_t *grid, int index, int lines) {
 
 	lines = LV_CLAMP(lines, 1, 3);
 	const lv_font_t *font = compact_grid() ? bp_tile_label_font() : &font_ui_24_bold;
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 	lv_obj_set_style_text_line_space(label, 0, 0);
-	lv_obj_set_height(label, lv_font_get_line_height(font) * lines);
+	if (lines > 1) {
+		lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+		lv_obj_set_height(label, LV_SIZE_CONTENT);
+		lv_obj_set_style_max_height(label, lv_font_get_line_height(font) * lines, 0);
+	} else {
+		lv_obj_remove_local_style_prop(label, LV_STYLE_MAX_HEIGHT, 0);
+		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+		lv_obj_set_height(label, lv_font_get_line_height(font));
+	}
 	lv_obj_update_layout(tile);
 	if (tile_has_icon_halo(tile)) {
 		lv_obj_align_to(lv_obj_get_child(tile, 0), tile_icon_object(tile), LV_ALIGN_CENTER, 0, 0);
