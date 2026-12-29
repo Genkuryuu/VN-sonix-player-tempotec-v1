@@ -390,19 +390,8 @@ static void shortcut_playlists_cb(lv_event_t *e) { (void)e; open_playlists(); }
 static void shortcut_most_played_cb(lv_event_t *e) { (void)e; open_most_played(); }
 
 static void label_set_wrapped_translation(lv_obj_t *label, const char *key, bool wrap) {
-	const char *text = tr(key);
-	if (!wrap) {
-		lv_label_set_text(label, text);
-		return;
-	}
-	const char *split = strchr(text, ' ');
-	if (!split) {
-		lv_label_set_text(label, text);
-		return;
-	}
-	char wrapped[256];
-	snprintf(wrapped, sizeof(wrapped), "%.*s\n%s", (int)(split - text), text, split + 1);
-	lv_label_set_text(label, wrapped);
+	(void)wrap;
+	lv_label_set_text(label, tr(key));
 }
 
 typedef struct {
@@ -473,7 +462,7 @@ static void add_shortcut_row(lv_obj_t *card, const char *label_key, const lv_ima
 
 	lv_obj_t *label = lv_label_create(button);
 	label_set_wrapped_translation(label, label_key, wrap);
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+	lv_label_set_long_mode(label, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
 	lv_obj_set_flex_grow(label, 1);
 	lv_obj_add_style(label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(label, &font_ui_14, 0);
@@ -521,7 +510,7 @@ static void tokyo_music_populate(void) {
 		bool two_lines = strchr(tr(spec.label), ' ') != NULL;
 		make_browse_button(tokyo_browse_grid, spec.label, spec.icon, spec.tone, two_lines, spec.callback, i);
 	}
-	make_browse_button(tokyo_browse_grid, "search", &icon_search, THEME_SEMANTIC_AMBER, false, browse_search_cb,
+	make_browse_button(tokyo_browse_grid, "music_search_tile", &icon_search, THEME_SEMANTIC_AMBER, false, browse_search_cb,
 					   browse_n);
 
 	int row_idx = 0;
