@@ -16,6 +16,7 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/system/core/lang.h"
@@ -27,6 +28,7 @@
 #define TOGGLE_SLIDER_OPEN_H 180
 
 static bool compact_rows(void) { return bp_is_tempotec_v1(); }
+static const lv_font_t *row_font(void) { return compact_rows() ? &font_ui_20 : &font_ui_24; }
 static int row_height(void) { return compact_rows() ? 56 : ROW_HEIGHT; }
 static int toggle_slider_open_h(void) { return compact_rows() ? 112 : TOGGLE_SLIDER_OPEN_H; }
 
@@ -315,30 +317,41 @@ static void fit_title(lv_obj_t *label, int width) {
 // Anything that already fits is left alone: the size drops only when needed,
 // like the page title, so rows in other languages are untouched.
 static void fit_row_label(lv_obj_t *label, int32_t width) {
-	// The 240-pixel V1 sometimes has both a translated row name and a live
-	// value (the Bluetooth adapter name) on the same line. The regular 24/22/20
-	// sequence can still be wider than the space left beside that value, so
-	// compact rows get smaller steps too. They are only used when needed.
+	if (width <= 0) {
+		return;
+	}
+	// On compact 240 px panels keep every settings row at one uniform font
+	// size and constrain width so scrolltext smoothly scrolls long titles
+	// instead of shrinking individual rows to mismatched font sizes.
+	if (compact_rows()) {
+		const lv_font_t *font = row_font();
+		if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != font) {
+			lv_obj_set_style_text_font(label, font, 0);
+		}
+		int32_t h = lv_font_get_line_height(font);
+		if (lv_obj_get_style_width(label, LV_PART_MAIN) != width) {
+			lv_obj_set_width(label, width);
+		}
+		if (lv_obj_get_style_height(label, LV_PART_MAIN) != h) {
+			lv_obj_set_height(label, h);
+		}
+		return;
+	}
+
 	static lv_font_t *const REGULAR_STEPS[] = {&font_ui_24, &font_ui_22, &font_ui_20};
-	static lv_font_t *const COMPACT_STEPS[] = {&font_ui_24, &font_ui_22, &font_ui_20, &font_ui_18, &font_ui_16,
-												  &font_ui_14};
-	lv_font_t *const *steps = compact_rows() ? COMPACT_STEPS : REGULAR_STEPS;
-	const size_t count = compact_rows() ? sizeof(COMPACT_STEPS) / sizeof(COMPACT_STEPS[0])
-												 : sizeof(REGULAR_STEPS) / sizeof(REGULAR_STEPS[0]);
+	const size_t count = sizeof(REGULAR_STEPS) / sizeof(REGULAR_STEPS[0]);
 
 	const char *text = lv_label_get_text(label);
-	if (!text || !text[0] || width <= 0) {
+	if (!text || !text[0]) {
 		return;
 	}
 
 	for (size_t i = 0; i < count; i++) {
 		lv_point_t size;
-		lv_text_get_size(&size, text, steps[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+		lv_text_get_size(&size, text, REGULAR_STEPS[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
 		if (size.x <= width || i + 1 == count) {
-			// Only when it actually changes: setting the same font again
-			// retriggers layout, and this runs from a layout event.
-			if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != steps[i]) {
-				lv_obj_set_style_text_font(label, steps[i], 0);
+			if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != REGULAR_STEPS[i]) {
+				lv_obj_set_style_text_font(label, REGULAR_STEPS[i], 0);
 			}
 			return;
 		}
@@ -478,7 +491,7 @@ static void fit_row(lv_obj_t *row) {
 		// such as "Remote · controls" then lines up with the icon and chevron
 		// instead of sitting high above them.
 		int32_t text_width = LV_MAX(1, avail);
-		int32_t name_h = lv_font_get_line_height(&font_ui_18);
+		int32_t name_h = lv_font_get_line_height(row_font());
 		int32_t caption_h = caption_wrapped_height(caption, text_width);
 		int32_t stack_h = name_h + 7 + caption_h;
 
@@ -495,8 +508,7 @@ static void fit_row(lv_obj_t *row) {
 		int32_t content_h = lv_obj_get_content_height(row);
 		int32_t top = LV_MAX(4, (content_h - stack_h) / 2);
 
-		lv_obj_set_style_text_font(label, &font_ui_18, 0);
-		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+		lv_obj_set_style_text_font(label, row_font(), 0);
 		lv_obj_set_style_text_line_space(label, 0, 0);
 		lv_obj_set_width(label, text_width);
 		lv_obj_set_height(label, name_h);
@@ -512,7 +524,7 @@ static void fit_row(lv_obj_t *row) {
 
 	if (caption) {
 		lv_obj_set_height(row, row_height());
-		lv_obj_set_style_text_font(label, &font_ui_24, 0);
+		lv_obj_set_style_text_font(label, row_font(), 0);
 	}
 	lv_obj_align(label, LV_ALIGN_LEFT_MID, leading_width, 0);
 	if (switch_right) {
@@ -680,13 +692,13 @@ static lv_obj_t *make_card(lv_obj_t *parent, const char *name, lv_obj_t **value_
 	lv_obj_t *label = lv_label_create(card);
 	lv_label_set_text(label, tr(name));
 	lv_obj_add_style(label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(label, &font_ui_24, 0);
+	lv_obj_set_style_text_font(label, row_font(), 0);
 	lv_obj_align(label, LV_ALIGN_TOP_LEFT, 0, 0);
 
 	if (value_out) {
 		*value_out = lv_label_create(card);
 		lv_obj_add_style(*value_out, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(*value_out, &font_ui_24, 0);
+		lv_obj_set_style_text_font(*value_out, row_font(), 0);
 		lv_obj_align(*value_out, LV_ALIGN_TOP_RIGHT, 0, 0);
 	}
 
@@ -737,7 +749,7 @@ static void settingsrow_refresh_theme(void) {
 		lv_obj_set_hidden(icon, !function_glyphs && !accent);
 		lv_obj_t *label = lv_obj_get_child(row, 0);
 		if (label && lv_obj_check_type(label, &lv_label_class)) {
-			lv_obj_set_style_text_font(label, &font_ui_24, 0);
+			lv_obj_set_style_text_font(label, row_font(), 0);
 		}
 		if (function_glyphs || accent) {
 			lv_obj_set_style_image_recolor(icon, accent ? theme()->accent : theme_semantic_color(leading_icons[i].tone), 0);
@@ -837,18 +849,18 @@ lv_obj_t *settingsrow_slider(lv_obj_t *parent, const char *name, int steps, lv_o
 	if (compact_rows() && value_out && *value_out) {
 		lv_obj_t *label = lv_obj_get_child(card, 0);
 		lv_obj_t *value = *value_out;
-		const lv_font_t *compact_font = &font_ui_18;
+		const lv_font_t *compact_font = row_font();
 		int line_h = lv_font_get_line_height(compact_font);
 
 		lv_obj_set_style_text_font(label, compact_font, 0);
 		lv_obj_set_style_text_line_space(label, 0, 0);
-		lv_obj_set_width(label, lv_pct(54));
-		lv_obj_set_height(label, line_h * 2);
-		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+		lv_obj_set_width(label, lv_pct(56));
+		lv_obj_set_height(label, line_h);
+		scrolltext_apply(label);
 
 		lv_obj_set_style_text_font(value, compact_font, 0);
 		lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
-		lv_obj_set_width(value, lv_pct(38));
+		lv_obj_set_width(value, lv_pct(40));
 		lv_obj_set_height(value, line_h);
 		lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
 	}
@@ -881,10 +893,17 @@ lv_obj_t *settingsrow_toggle(lv_obj_t *parent, const char *name, lv_obj_t **swit
 	// runs under the switch and off the right edge of the card as soon as a
 	// name is a whole sentence. Two lines are the most a row of this height
 	// holds, which is enough for every name in every language the player ships.
-	lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(label, lv_pct(100));
-	lv_obj_set_style_max_width(label, lv_pct(100), 0);
-	lv_obj_set_style_pad_right(label, compact_rows() ? 60 : TOGGLE_RESERVED, 0);
+	if (compact_rows()) {
+		lv_obj_set_height(label, lv_font_get_line_height(row_font()));
+		scrolltext_apply(label);
+		lv_obj_add_event_cb(card, row_resized_cb, LV_EVENT_SIZE_CHANGED, NULL);
+		lv_obj_add_event_cb(card, row_resized_cb, LV_EVENT_STYLE_CHANGED, NULL);
+	} else {
+		lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+		lv_obj_set_width(label, lv_pct(100));
+		lv_obj_set_style_max_width(label, lv_pct(100), 0);
+		lv_obj_set_style_pad_right(label, TOGGLE_RESERVED, 0);
+	}
 
 	lv_obj_t *toggle = lv_switch_create(card);
 	lv_obj_set_size(toggle, compact_rows() ? 48 : 68, compact_rows() ? 28 : 36);
@@ -950,6 +969,11 @@ lv_obj_t *settingsrow_toggle_slider(lv_obj_t *parent, const char *name, int step
 
 	lv_obj_t *name_label = lv_obj_get_child(card, 0);
 	lv_obj_align(name_label, LV_ALIGN_TOP_LEFT, 0, 0);
+	if (compact_rows()) {
+		lv_obj_set_width(name_label, lv_pct(72));
+		lv_obj_set_height(name_label, lv_font_get_line_height(row_font()));
+		scrolltext_apply(name_label);
+	}
 
 	lv_obj_t *toggle = lv_switch_create(card);
 	lv_obj_set_size(toggle, compact_rows() ? 48 : 68, compact_rows() ? 28 : 36);
@@ -1113,8 +1137,12 @@ lv_obj_t *settingsrow_add(lv_obj_t *parent, const char *name, lv_obj_t **value_o
 	lv_obj_t *label = lv_label_create(row);
 	lv_label_set_text(label, tr(name));
 	lv_obj_add_style(label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(label, &font_ui_24, 0);
+	lv_obj_set_style_text_font(label, row_font(), 0);
 	lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
+	if (compact_rows()) {
+		lv_obj_set_height(label, lv_font_get_line_height(row_font()));
+		scrolltext_apply(label);
+	}
 
 	// The name steps down a size if it does not fit; see fit_row_label(). Hooked
 	// to the resize event rather than called now, because the row has no width
@@ -1126,7 +1154,7 @@ lv_obj_t *settingsrow_add(lv_obj_t *parent, const char *name, lv_obj_t **value_o
 	if (value_out) {
 		*value_out = lv_label_create(row);
 		lv_obj_add_style(*value_out, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(*value_out, &font_ui_24, 0);
+		lv_obj_set_style_text_font(*value_out, row_font(), 0);
 		lv_obj_align(*value_out, LV_ALIGN_RIGHT_MID, 0, 0);
 		lv_obj_add_event_cb(*value_out, row_value_resized_cb, LV_EVENT_SIZE_CHANGED, row);
 	} else {
@@ -1230,12 +1258,11 @@ void settingsrow_toggle_pills_add_accent_icon(lv_obj_t *card, const lv_image_dsc
 	// title several pixels to the left of High gain, Filters and NOS.
 	lv_obj_set_style_pad_column(header, ROW_LABEL_GAP, 0);
 
-	// With the pills hidden this is an ordinary toggle row. Give the title the
-	// same minimum content height as that row so the flex track centres a
-	// wrapped title on the same midline as the single-line titles above and
-	// below it. Longer translations can still grow the track and the card.
+	// With the pills hidden this is an ordinary toggle row. Give the header row
+	// the same minimum content height as that row so flex cross-axis centering
+	// puts the icon, title and switch on the exact same midline.
 	int pad = compact_rows() ? 8 : 20;
-	lv_obj_set_style_min_height(lv_obj_get_child(header, 1), row_height() - 2 * pad, 0);
+	lv_obj_set_style_min_height(header, row_height() - 2 * pad, 0);
 
 	// Keep the option pills aligned with the title, rather than the card's
 	// icon column.
@@ -1385,12 +1412,14 @@ lv_obj_t *settingsrow_toggle_pills(lv_obj_t *parent, const char *title, lv_event
 	lv_obj_t *name = lv_label_create(head);
 	lv_label_set_text(name, tr(title));
 	lv_obj_add_style(name, &theme_style_text, 0);
-	lv_obj_set_style_text_font(name, &font_ui_24, 0);
-	// The name takes what is left after the switch and wraps inside it. Without
-	// this a long title -- "Compensazione guadagno DSD" in Italian, longer still
-	// in German -- runs straight under the switch.
-	lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
+	lv_obj_set_style_text_font(name, row_font(), 0);
 	lv_obj_set_flex_grow(name, 1);
+	if (compact_rows()) {
+		lv_obj_set_height(name, lv_font_get_line_height(row_font()));
+		scrolltext_apply(name);
+	} else {
+		lv_label_set_long_mode(name, LV_LABEL_LONG_WRAP);
+	}
 
 	lv_obj_t *toggle = lv_switch_create(head);
 	lv_obj_set_size(toggle, compact_rows() ? 48 : 68, compact_rows() ? 28 : 36);
@@ -1423,7 +1452,7 @@ lv_obj_t *settingsrow_pills(lv_obj_t *parent, const char *title, lv_obj_t **pill
 	lv_obj_t *name = lv_label_create(card);
 	lv_label_set_text(name, tr(title));
 	lv_obj_add_style(name, &theme_style_text, 0);
-	lv_obj_set_style_text_font(name, &font_ui_24, 0);
+	lv_obj_set_style_text_font(name, row_font(), 0);
 
 	*pills_out = pill_row(card);
 	return card;

@@ -12,7 +12,6 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/settings/batteryprofilepage.h"
 #include "src/gui/settings/fwupdate.h"
-#include "src/gui/settings/ota_auto.h"
 #include "src/gui/settings/sdhealthpage.h"
 #include "src/gui/settings/settings.h"
 #include "src/gui/shell/scrolltext.h"
@@ -41,7 +40,7 @@ lv_obj_t *sysinfo_screen;
 //
 //   battery below 30% and not charging -> refuse, and say why
 //   otherwise                          -> the update card (fwupdate.h): from
-//                                         the internet or from the card
+//                                         the SD card
 // ---------------------------------------------------------------------------
 
 #define FIRMWARE_MIN_BATTERY_PERCENT 30
@@ -494,10 +493,6 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	theme_register_refresh(refresh_theme);
 }
 
-static void auto_notices_cb(lv_event_t *e) {
-	ota_auto_set_enabled(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
 static void systempage_loaded_cb(lv_event_t *e) {
 	(void)e;
 	sync_devoptions_switch();
@@ -523,14 +518,6 @@ void systempage_init(gui_config_t *cfg) {
 	// Actions, not pages: settingsrow_action leaves off the chevron.
 	row = settingsrow_action(container, "system_update_firmware", firmware_clicked_cb, NULL);
 	settingsrow_add_accent_icon(row, &icon_download);
-
-	// The update notice: a background check that pings when a new release is out.
-	// Off, or re-armed, only from here.
-	lv_obj_t *auto_notices_switch = NULL;
-	settingsrow_toggle(container, "system_update_auto_notices", &auto_notices_switch, auto_notices_cb);
-	if (ota_auto_enabled()) {
-		lv_obj_add_state(auto_notices_switch, LV_STATE_CHECKED);
-	}
 
 	// Developer mode: shows or hides Developer options in the Settings list.
 	settingsrow_toggle(container, "system_developer_mode", &devoptions_switch, devoptions_toggled_cb);

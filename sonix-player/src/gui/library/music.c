@@ -374,7 +374,9 @@ static lv_obj_t *make_browse_button(lv_obj_t *parent, const char *label_key, con
 	lv_obj_set_style_text_line_space(label, 1, 0);
 	lv_obj_add_style(label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(label, &font_ui_14, 0);
-	lv_obj_set_height(label, lv_font_get_line_height(&font_ui_14) * (two_lines ? 2 : 1) + (two_lines ? 1 : 0));
+	lv_obj_set_height(label, LV_SIZE_CONTENT);
+	lv_obj_set_style_max_height(label, lv_font_get_line_height(&font_ui_14) * (two_lines ? 2 : 1) + (two_lines ? 1 : 0),
+								0);
 	return button;
 }
 
@@ -466,7 +468,8 @@ static void add_shortcut_row(lv_obj_t *card, const char *label_key, const lv_ima
 	lv_obj_set_flex_grow(label, 1);
 	lv_obj_add_style(label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(label, &font_ui_14, 0);
-	lv_obj_set_height(label, lv_font_get_line_height(&font_ui_14) * (wrap ? 2 : 1));
+	lv_obj_set_height(label, LV_SIZE_CONTENT);
+	lv_obj_set_style_max_height(label, lv_font_get_line_height(&font_ui_14) * (wrap ? 2 : 1), 0);
 
 	lv_obj_t *chevron = lv_image_create(button);
 	lv_image_set_src(chevron, &icon_chevron_right);
