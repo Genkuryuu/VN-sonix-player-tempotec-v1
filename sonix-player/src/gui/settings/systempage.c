@@ -15,6 +15,7 @@
 #include "src/gui/settings/ota_auto.h"
 #include "src/gui/settings/sdhealthpage.h"
 #include "src/gui/settings/settings.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/switcher.h"
@@ -123,7 +124,7 @@ static void sd_refresh(void) {
 
 	sysinfo_storage_t usage;
 	if (!sysinfo_sd_usage(&usage) || !usage.present) {
-		lv_label_set_text(sd_value, tr("system_no_card"));
+		scrolltext_set(sd_value, tr("system_no_card"));
 		lv_obj_set_hidden(sd_bar, true);
 		return;
 	}
@@ -138,7 +139,7 @@ static void sd_refresh(void) {
 	} else {
 		snprintf(text, sizeof(text), "%s / %s  (%s)", used, total, tr("system_read_only"));
 	}
-	lv_label_set_text(sd_value, text);
+	scrolltext_set(sd_value, text);
 
 	lv_obj_set_hidden(sd_bar, false);
 	lv_bar_set_value(sd_bar, usage.used_percent, LV_ANIM_OFF);
@@ -262,10 +263,10 @@ static lv_obj_t *compact_info_row(lv_obj_t *parent, const char *name, lv_obj_t *
 	lv_obj_t *value = lv_label_create(row);
 	lv_obj_add_style(value, &theme_style_text, 0);
 	lv_obj_set_style_text_font(value, &font_ui_20, 0);
-	lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(value, lv_pct(100));
 	lv_obj_set_height(value, lv_font_get_line_height(&font_ui_20));
 	lv_obj_align(value, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+	scrolltext_apply(value);
 	if (value_out) {
 		*value_out = value;
 	}
@@ -410,8 +411,9 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(sd_value, compact ? &font_ui_16 : &font_ui_20, 0);
 	if (compact) {
 		lv_obj_set_width(sd_value, lv_pct(100));
-		lv_label_set_long_mode(sd_value, LV_LABEL_LONG_DOT);
+		lv_obj_set_height(sd_value, lv_font_get_line_height(&font_ui_16));
 		lv_obj_align(sd_value, LV_ALIGN_TOP_LEFT, 0, lv_font_get_line_height(&font_ui_14) + 3);
+		scrolltext_apply(sd_value);
 	} else {
 		lv_obj_align(sd_value, LV_ALIGN_TOP_RIGHT, 0, 0);
 	}

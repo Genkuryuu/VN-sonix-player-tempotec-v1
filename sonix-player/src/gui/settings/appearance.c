@@ -17,6 +17,7 @@
 #include "src/gui/shell/iconset.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/main_menu.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
@@ -966,15 +967,17 @@ static void glass_bg_show(void) {
 		return;
 	}
 	const char *name = glassbg_current_name();
-	lv_label_set_text(glass_bg_value, name[0] ? name : tr("glassbg_default"));
-	// A file name from the card can be long: keep it inside the value column,
-	// ellipsized, so it never runs back over the row's name. The width is only
-	// known once the row has been laid out (the screen-loaded refresh).
+	scrolltext_set(glass_bg_value, name[0] ? name : tr("glassbg_default"));
+	// A file name from the card can be long: keep it inside the value column
+	// and let scrolltext scroll it smoothly when wider than the column.
 	lv_obj_t *row = lv_obj_get_parent(glass_bg_value);
 	int32_t w = lv_obj_get_content_width(row);
 	if (w > 0) {
-		lv_label_set_long_mode(glass_bg_value, LV_LABEL_LONG_DOT);
+		const lv_font_t *f = lv_obj_get_style_text_font(glass_bg_value, LV_PART_MAIN);
 		lv_obj_set_width(glass_bg_value, w * 55 / 100);
+		if (f) {
+			lv_obj_set_height(glass_bg_value, lv_font_get_line_height(f));
+		}
 		lv_obj_set_style_text_align(glass_bg_value, LV_TEXT_ALIGN_RIGHT, 0);
 		lv_obj_align(glass_bg_value, LV_ALIGN_RIGHT_MID, 0, 0);
 	}
@@ -1454,6 +1457,7 @@ void appearance_init(gui_config_t *cfg) {
 	// own row rather than a pill: the name is a file name from the card.
 	glass_bg_card = settingsrow_add(container, "appearance_glass_background", &glass_bg_value,
 									switch_screen_cb, glassbgpage_screen);
+	scrolltext_apply(glass_bg_value);
 	glass_crop_card = settingsrow_add(container, "homescreen_crop_resize", &glass_crop_value,
 									  glass_crop_cb, NULL);
 
