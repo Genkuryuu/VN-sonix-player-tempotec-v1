@@ -1,12 +1,17 @@
 #include "glassbgpage.h"
 
+#include <dirent.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
 
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/settings/appearance.h"
 #include "src/gui/shell/glassbg.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
@@ -17,233 +22,713 @@
 #include "src/system/core/utils.h"
 
 lv_obj_t *glassbgpage_screen;
+lv_obj_t *glassbg_crop_screen;
 
-#define MAX_PICTURES 64
+#define WP_PAGE_ROWS 24
+#define WP_MAX_ENTRIES 1024
 #define CHECK_GREEN lv_color_make(46, 194, 126)
 
 typedef struct {
 	char name[GLASSBG_NAME_MAX + 1];
-	lv_obj_t *mark;
-} picture_t;
+	bool directory;
+} wp_entry_t;
 
-static picture_t pictures[MAX_PICTURES];
-static int picture_count;
-
-static lv_obj_t *list;
-static lv_obj_t *empty_note;
-static lv_obj_t *default_mark;
 static int panel_w = 240, panel_h = 320;
 
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static bool busy;
+// Full-card image browser state
+static lv_obj_t *wp_list;
+static lv_obj_t *wp_path_label;
+static lv_obj_t *wp_empty_label;
+static lv_obj_t *wp_default_mark;
+static lv_obj_t *wp_more_row;
+static char wp_cur_dir[GLASSBG_PATH_MAX];
+static wp_entry_t *wp_entries;
+static int wp_entry_count;
+static int wp_entry_cap;
+static int wp_entry_built;
 
-static void pick_cb(lv_event_t *e);
+// Interactive Crop & Resize state
+static lv_obj_t *crop_img;
+static lv_obj_t *crop_hud_label;
+static lv_obj_t *crop_zoom_slider;
+static lv_obj_t *crop_cover_btn;
+static lv_obj_t *crop_contain_btn;
+static lv_obj_t *crop_cancel_btn;
+static lv_obj_t *crop_save_btn;
+static lv_obj_t *crop_reset_btn;
 
-typedef struct {
-	char name[GLASSBG_NAME_MAX + 1];
-	uint8_t *px;
-} job_t;
+static uint8_t *crop_src_rgb;
+static int crop_src_w, crop_src_h;
+static uint8_t *crop_preview_px;
+static lv_image_dsc_t crop_preview_dsc;
+static char crop_pending_rel[GLASSBG_PATH_MAX];
+static lv_obj_t *crop_save_return;
+static lv_obj_t *crop_cancel_return;
 
-// ---------------------------------------------------------------------------
-// The list
-// ---------------------------------------------------------------------------
+static int edit_fit = GLASSBG_FIT_COVER;
+static int edit_zoom = 100;
+static int edit_pan_x = 0;
+static int edit_pan_y = 0;
+static bool crop_dragging;
+static lv_point_t crop_drag_start;
+static int crop_pan_start_x, crop_pan_start_y;
+static uint32_t crop_last_render_ms;
 
-// Mark the picture in use, or the Default row when the supplied art is showing.
-static void paint_checks(void) {
-	const char *chosen = glassbg_current_name();
-	if (default_mark) {
-		lv_obj_set_hidden(default_mark, chosen[0] != '\0');
+static pthread_mutex_t decode_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool decode_busy;
+
+static int clamp_int(int v, int lo, int hi) {
+	if (v < lo) return lo;
+	if (v > hi) return hi;
+	return v;
+}
+
+static bool is_image_filename(const char *name) {
+	if (!name || name[0] == '.') {
+		return false;
 	}
-	for (int i = 0; i < picture_count; i++) {
-		if (pictures[i].mark) {
-			lv_obj_set_hidden(pictures[i].mark,
-							  !(chosen[0] && strcmp(chosen, pictures[i].name) == 0));
+	const char *dot = strrchr(name, '.');
+	if (!dot) {
+		return false;
+	}
+	return strcasecmp(dot, ".jpg") == 0 || strcasecmp(dot, ".jpeg") == 0 ||
+		   strcasecmp(dot, ".png") == 0;
+}
+
+// ---------------------------------------------------------------------------
+// Interactive Crop & Resize screen (glassbg_crop_screen)
+// ---------------------------------------------------------------------------
+
+static void crop_free_buffers(void) {
+	free(crop_src_rgb);
+	crop_src_rgb = NULL;
+	crop_src_w = 0;
+	crop_src_h = 0;
+	free(crop_preview_px);
+	crop_preview_px = NULL;
+}
+
+static void crop_repaint_preview(bool high_quality) {
+	if (!crop_src_rgb || !crop_preview_px || !crop_img) {
+		return;
+	}
+	glassbg_render_rgb565(crop_src_rgb, crop_src_w, crop_src_h, crop_preview_px, panel_w, panel_h,
+						  edit_fit, edit_zoom, edit_pan_x, edit_pan_y, high_quality);
+	lv_obj_invalidate(crop_img);
+
+	if (crop_hud_label) {
+		char hud[64];
+		snprintf(hud, sizeof(hud), "%s \xC2\xB7 %d%%",
+				 tr(edit_fit == GLASSBG_FIT_COVER ? "homescreen_fit_cover" : "homescreen_fit_contain"), edit_zoom);
+		lv_label_set_text(crop_hud_label, hud);
+	}
+	if (crop_zoom_slider) {
+		lv_slider_set_value(crop_zoom_slider, edit_zoom, LV_ANIM_OFF);
+	}
+	if (crop_cover_btn) {
+		lv_obj_set_style_bg_color(crop_cover_btn, edit_fit == GLASSBG_FIT_COVER ? theme()->accent : lv_color_make(40, 44, 60), 0);
+		lv_label_set_text(lv_obj_get_child(crop_cover_btn, 0), tr("homescreen_fit_cover"));
+	}
+	if (crop_contain_btn) {
+		lv_obj_set_style_bg_color(crop_contain_btn, edit_fit == GLASSBG_FIT_CONTAIN ? theme()->accent : lv_color_make(40, 44, 60), 0);
+		lv_label_set_text(lv_obj_get_child(crop_contain_btn, 0), tr("homescreen_fit_contain"));
+	}
+	if (crop_cancel_btn) {
+		lv_label_set_text(lv_obj_get_child(crop_cancel_btn, 0), tr("cancel"));
+	}
+	if (crop_save_btn) {
+		lv_obj_set_style_bg_color(crop_save_btn, theme()->accent, 0);
+		lv_label_set_text(lv_obj_get_child(crop_save_btn, 0), tr("homescreen_save"));
+	}
+	if (crop_reset_btn) {
+		lv_label_set_text(lv_obj_get_child(crop_reset_btn, 0), tr("reset"));
+	}
+}
+
+static void crop_drag_cb(lv_event_t *e) {
+	lv_event_code_t code = lv_event_get_code(e);
+	lv_indev_t *indev = lv_indev_active();
+	if (!indev) return;
+
+	if (code == LV_EVENT_PRESSED) {
+		lv_indev_get_point(indev, &crop_drag_start);
+		crop_pan_start_x = edit_pan_x;
+		crop_pan_start_y = edit_pan_y;
+		crop_dragging = true;
+		crop_last_render_ms = 0;
+		return;
+	}
+	if (!crop_dragging) return;
+
+	lv_point_t pt;
+	lv_indev_get_point(indev, &pt);
+	if (code == LV_EVENT_PRESSING) {
+		uint32_t now = lv_tick_get();
+		if (now - crop_last_render_ms < 45) return;
+		crop_last_render_ms = now;
+		int dx = pt.x - crop_drag_start.x;
+		int dy = pt.y - crop_drag_start.y;
+		edit_pan_x = clamp_int(crop_pan_start_x + (dx * 150) / panel_w, -100, 100);
+		edit_pan_y = clamp_int(crop_pan_start_y + (dy * 150) / panel_h, -100, 100);
+		crop_repaint_preview(false);
+		return;
+	}
+	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+		crop_dragging = false;
+		crop_repaint_preview(true);
+	}
+}
+
+static void crop_zoom_slider_cb(lv_event_t *e) {
+	(void)e;
+	edit_zoom = clamp_int((int)lv_slider_get_value(crop_zoom_slider), 100, 300);
+	crop_repaint_preview(false);
+}
+
+static void crop_zoom_released_cb(lv_event_t *e) {
+	(void)e;
+	crop_repaint_preview(true);
+}
+
+static void crop_zoom_step_cb(lv_event_t *e) {
+	int delta = (int)(intptr_t)lv_event_get_user_data(e);
+	edit_zoom = clamp_int(edit_zoom + delta, 100, 300);
+	crop_repaint_preview(true);
+}
+
+static void crop_fit_cb(lv_event_t *e) {
+	edit_fit = (int)(intptr_t)lv_event_get_user_data(e);
+	crop_repaint_preview(true);
+}
+
+static void crop_reset_cb(lv_event_t *e) {
+	(void)e;
+	edit_fit = GLASSBG_FIT_COVER;
+	edit_zoom = 100;
+	edit_pan_x = 0;
+	edit_pan_y = 0;
+	crop_repaint_preview(true);
+}
+
+static void crop_cancel_cb(lv_event_t *e) {
+	(void)e;
+	crop_free_buffers();
+	switch_screen_return_to(crop_cancel_return ? crop_cancel_return : appearance_screen);
+}
+
+static void crop_save_cb(lv_event_t *e) {
+	(void)e;
+	lv_obj_t *ret = crop_save_return ? crop_save_return : appearance_screen;
+	if (!crop_src_rgb) {
+		switch_screen_return_to(ret);
+		return;
+	}
+
+	bool unmodified_default = (!crop_pending_rel[0] && edit_fit == GLASSBG_FIT_COVER &&
+							   edit_zoom == 100 && edit_pan_x == 0 && edit_pan_y == 0);
+	if (unmodified_default) {
+		glassbg_install_cropped(NULL, 0, 0, "", edit_fit, edit_zoom, edit_pan_x, edit_pan_y);
+	} else {
+		uint8_t *final_px = malloc((size_t)panel_w * (size_t)panel_h * 2);
+		if (final_px) {
+			glassbg_render_rgb565(crop_src_rgb, crop_src_w, crop_src_h, final_px, panel_w, panel_h,
+								  edit_fit, edit_zoom, edit_pan_x, edit_pan_y, true);
+			glassbg_install_cropped(final_px, panel_w, panel_h, crop_pending_rel,
+									edit_fit, edit_zoom, edit_pan_x, edit_pan_y);
 		}
 	}
+	crop_free_buffers();
+	toast_success("homescreen_saved");
+	switch_screen_return_to(ret);
 }
 
-static void refresh_empty_note(void) {
-	if (!empty_note) {
-		return;
-	}
-	if (picture_count > 0) {
-		lv_obj_set_hidden(empty_note, true);
-		return;
-	}
-	const char *dir = glassbg_dir();
-	char note[800];
-	if (dir[0]) {
-		snprintf(note, sizeof(note), "%s\n%s", tr("glassbg_empty"), dir);
-	} else {
-		snprintf(note, sizeof(note), "%s", tr("glassbg_no_card"));
-	}
-	lv_label_set_text(empty_note, note);
-	lv_obj_set_hidden(empty_note, false);
-}
+typedef struct {
+	char rel[GLASSBG_PATH_MAX];
+	bool reset_crop;
+	lv_obj_t *save_return;
+	lv_obj_t *cancel_return;
+	uint8_t *rgb;
+	int sw;
+	int sh;
+} crop_open_job_t;
 
-static lv_obj_t *add_mark(lv_obj_t *row) {
-	lv_obj_t *mark = lv_image_create(row);
-	lv_image_set_src(mark, &icon_check);
-	lv_obj_set_style_image_recolor(mark, CHECK_GREEN, 0);
-	lv_obj_set_style_image_recolor_opa(mark, LV_OPA_COVER, 0);
-	lv_obj_align(mark, LV_ALIGN_RIGHT_MID, 0, 0);
-	lv_obj_set_hidden(mark, true);
-	return mark;
-}
-
-// Back to the supplied art: no decode, so it happens right on the tap.
-static void default_cb(lv_event_t *e) {
-	(void)e;
-	if (switcher_back_drag_active()) {
-		return;
-	}
-	glassbg_reset();
-	paint_checks();
-}
-
-static void rebuild(void) {
-	if (!list) {
-		return;
-	}
-	lv_obj_clean(list);
-	picture_count = 0;
-	default_mark = NULL;
-
-	// The supplied art is always a choice, first in the list, so a picture
-	// that has since left the card still leaves a way back.
-	lv_obj_t *def = settingsrow_action(list, tr("glassbg_default"), default_cb, NULL);
-	default_mark = add_mark(def);
-
-	char names[MAX_PICTURES][GLASSBG_NAME_MAX + 1];
-	int found = glassbg_list(names, MAX_PICTURES);
-	for (int i = 0; i < found; i++) {
-		snprintf(pictures[i].name, sizeof(pictures[0].name), "%s", names[i]);
-		lv_obj_t *row = settingsrow_action(list, names[i], pick_cb, (void *)(intptr_t)i);
-		settingsrow_name_lines(row, 2);
-		pictures[i].mark = add_mark(row);
-		picture_count = i + 1;
-	}
-
-	paint_checks();
-	refresh_empty_note();
-}
-
-// ---------------------------------------------------------------------------
-// The pick (decode off the interface thread, install on it)
-// ---------------------------------------------------------------------------
-
-static void job_done(void *user) {
-	job_t *j = (job_t *)user;
+static void crop_open_done_cb(void *arg) {
+	crop_open_job_t *j = (crop_open_job_t *)arg;
 	toast_busy_end();
-	pthread_mutex_lock(&lock);
-	busy = false;
-	pthread_mutex_unlock(&lock);
+	pthread_mutex_lock(&decode_lock);
+	decode_busy = false;
+	pthread_mutex_unlock(&decode_lock);
 
-	if (j->px) {
-		glassbg_install(j->px, panel_w, panel_h, j->name);
-		toast_success("glassbg_done");
-		paint_checks();
-	} else {
+	if (!j->rgb || j->sw <= 0 || j->sh <= 0) {
+		free(j->rgb);
+		free(j);
 		toast_error("glassbg_failed");
+		return;
 	}
+
+	crop_free_buffers();
+	crop_src_rgb = j->rgb;
+	crop_src_w = j->sw;
+	crop_src_h = j->sh;
+	snprintf(crop_pending_rel, sizeof(crop_pending_rel), "%s", j->rel);
+	crop_save_return = j->save_return;
+	crop_cancel_return = j->cancel_return;
+
+	if (j->reset_crop) {
+		edit_fit = GLASSBG_FIT_COVER;
+		edit_zoom = 100;
+		edit_pan_x = 0;
+		edit_pan_y = 0;
+	} else {
+		glassbg_get_crop(&edit_fit, &edit_zoom, &edit_pan_x, &edit_pan_y);
+	}
+
+	crop_preview_px = malloc((size_t)panel_w * (size_t)panel_h * 2);
+	if (!crop_preview_px) {
+		crop_free_buffers();
+		free(j);
+		toast_error("out_of_memory");
+		return;
+	}
+	memset(&crop_preview_dsc, 0, sizeof(crop_preview_dsc));
+	crop_preview_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	crop_preview_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+	crop_preview_dsc.header.w = (uint32_t)panel_w;
+	crop_preview_dsc.header.h = (uint32_t)panel_h;
+	crop_preview_dsc.header.stride = (uint32_t)(panel_w * 2);
+	crop_preview_dsc.data_size = (size_t)panel_w * (size_t)panel_h * 2;
+	crop_preview_dsc.data = crop_preview_px;
+	lv_image_set_src(crop_img, &crop_preview_dsc);
+
+	crop_repaint_preview(true);
 	free(j);
+	switch_screen(glassbg_crop_screen);
 }
 
-static void *job_main(void *arg) {
-	job_t *j = (job_t *)arg;
-	thread_be_background("glass background");
-
-	char path[800];
-	snprintf(path, sizeof(path), "%s/%s", glassbg_dir(), j->name);
-	j->px = glassbg_decode_file(path, panel_w, panel_h);
-
-	if (!gui_post(job_done, j)) {
-		pthread_mutex_lock(&lock);
-		busy = false;
-		pthread_mutex_unlock(&lock);
-		free(j->px);
+static void *crop_open_thread(void *arg) {
+	crop_open_job_t *j = (crop_open_job_t *)arg;
+	thread_be_background("glassbg crop decode");
+	const char *root = glassbg_card_root();
+	if (j->rel[0] && root[0]) {
+		char full[1024];
+		snprintf(full, sizeof(full), "%s/%s", root, j->rel);
+		struct stat st;
+		if (stat(full, &st) != 0 && !strchr(j->rel, '/')) {
+			snprintf(full, sizeof(full), "%s/Wallpaper/%s", root, j->rel);
+		}
+		j->rgb = glassbg_decode_rgb(full, panel_w, panel_h, &j->sw, &j->sh);
+	} else {
+		j->rgb = glassbg_default_to_rgb(&j->sw, &j->sh);
+	}
+	if (!gui_post(crop_open_done_cb, j)) {
+		pthread_mutex_lock(&decode_lock);
+		decode_busy = false;
+		pthread_mutex_unlock(&decode_lock);
+		free(j->rgb);
 		free(j);
 	}
 	return NULL;
 }
 
-static void pick_cb(lv_event_t *e) {
-	if (switcher_back_drag_active()) {
+static void crop_open_async(const char *rel_path, bool reset_crop, lv_obj_t *save_ret, lv_obj_t *cancel_ret) {
+	pthread_mutex_lock(&decode_lock);
+	if (decode_busy) {
+		pthread_mutex_unlock(&decode_lock);
 		return;
 	}
-	int index = (int)(intptr_t)lv_event_get_user_data(e);
-	if (index < 0 || index >= picture_count) {
-		return;
-	}
-	pthread_mutex_lock(&lock);
-	if (busy) {
-		pthread_mutex_unlock(&lock);
-		return;
-	}
-	busy = true;
-	pthread_mutex_unlock(&lock);
+	decode_busy = true;
+	pthread_mutex_unlock(&decode_lock);
 
-	job_t *j = calloc(1, sizeof(*j));
+	crop_open_job_t *j = calloc(1, sizeof(*j));
 	if (!j) {
-		pthread_mutex_lock(&lock);
-		busy = false;
-		pthread_mutex_unlock(&lock);
+		pthread_mutex_lock(&decode_lock);
+		decode_busy = false;
+		pthread_mutex_unlock(&decode_lock);
 		return;
 	}
-	snprintf(j->name, sizeof(j->name), "%s", pictures[index].name);
-
+	snprintf(j->rel, sizeof(j->rel), "%s", rel_path ? rel_path : "");
+	j->reset_crop = reset_crop;
+	j->save_return = save_ret;
+	j->cancel_return = cancel_ret;
 	toast_busy("glassbg_working");
-	pthread_t thread;
-	if (pthread_create(&thread, NULL, job_main, j) != 0) {
+
+	pthread_t t;
+	if (pthread_create(&t, NULL, crop_open_thread, j) == 0) {
+		pthread_detach(t);
+	} else {
 		toast_busy_end();
-		pthread_mutex_lock(&lock);
-		busy = false;
-		pthread_mutex_unlock(&lock);
+		pthread_mutex_lock(&decode_lock);
+		decode_busy = false;
+		pthread_mutex_unlock(&decode_lock);
 		free(j);
-		return;
 	}
-	pthread_detach(thread);
+}
+
+void glassbgpage_open_crop(lv_obj_t *return_screen) {
+	lv_obj_t *ret = return_screen ? return_screen : appearance_screen;
+	crop_open_async(glassbg_current_path(), false, ret, ret);
 }
 
 // ---------------------------------------------------------------------------
-// The page
+// Full-card Wallpaper File Browser (glassbgpage_screen)
 // ---------------------------------------------------------------------------
 
-static void screen_loaded_cb(lv_event_t *e) {
+static int wp_entry_cmp(const void *a, const void *b) {
+	const wp_entry_t *x = (const wp_entry_t *)a;
+	const wp_entry_t *y = (const wp_entry_t *)b;
+	if (x->directory != y->directory) {
+		return x->directory ? -1 : 1;
+	}
+	int cmp = strcasecmp(x->name, y->name);
+	return cmp ? cmp : strcmp(x->name, y->name);
+}
+
+static void wp_rebuild_list(void);
+
+static void wp_row_cb(lv_event_t *e) {
+	if (switcher_back_drag_active()) return;
+	int idx = (int)(intptr_t)lv_event_get_user_data(e);
+	if (idx < 0 || idx >= wp_entry_count) return;
+
+	char next[GLASSBG_PATH_MAX];
+	int n = wp_cur_dir[0] ? snprintf(next, sizeof(next), "%s/%s", wp_cur_dir, wp_entries[idx].name)
+						  : snprintf(next, sizeof(next), "%s", wp_entries[idx].name);
+	if (n < 0 || (size_t)n >= sizeof(next)) return;
+
+	if (wp_entries[idx].directory) {
+		snprintf(wp_cur_dir, sizeof(wp_cur_dir), "%s", next);
+		wp_rebuild_list();
+		return;
+	}
+	// Open interactive Crop & Resize: Save returns to Appearance, Cancel returns to picker.
+	crop_open_async(next, true, appearance_screen, glassbgpage_screen);
+}
+
+static void wp_more_cb(lv_event_t *e) {
 	(void)e;
-	rebuild();
+	if (wp_more_row) {
+		lv_obj_delete(wp_more_row);
+		wp_more_row = NULL;
+	}
+	int end = wp_entry_built + WP_PAGE_ROWS;
+	if (end > wp_entry_count) end = wp_entry_count;
+	for (int i = wp_entry_built; i < end; i++) {
+		lv_obj_t *row = settingsrow_action(wp_list, wp_entries[i].name, wp_row_cb, (void *)(intptr_t)i);
+		settingsrow_name_lines(row, 2);
+		lv_label_set_text(settingsrow_name_label(row), wp_entries[i].name);
+		if (wp_entries[i].directory) {
+			lv_obj_set_style_text_color(settingsrow_name_label(row), theme()->accent, 0);
+		}
+	}
+	wp_entry_built = end;
+	if (wp_entry_built < wp_entry_count) {
+		wp_more_row = settingsrow_action(wp_list, "power_sound_more", wp_more_cb, NULL);
+	}
+}
+
+static void wp_read_dir(void) {
+	free(wp_entries);
+	wp_entries = NULL;
+	wp_entry_count = wp_entry_cap = wp_entry_built = 0;
+	const char *root = glassbg_card_root();
+	if (!root[0]) return;
+
+	char full[1024];
+	if (wp_cur_dir[0]) {
+		snprintf(full, sizeof(full), "%s/%s", root, wp_cur_dir);
+	} else {
+		snprintf(full, sizeof(full), "%s", root);
+	}
+
+	DIR *d = opendir(full);
+	if (!d) return;
+	struct dirent *de;
+	while ((de = readdir(d)) != NULL) {
+		if (de->d_name[0] == '.' || strlen(de->d_name) >= sizeof(wp_entries[0].name)) continue;
+		char item[1280];
+		snprintf(item, sizeof(item), "%s/%s", full, de->d_name);
+		struct stat st;
+		if (stat(item, &st) != 0) continue;
+		bool is_dir = S_ISDIR(st.st_mode);
+		if (!is_dir && (!S_ISREG(st.st_mode) || !is_image_filename(de->d_name))) continue;
+		if (wp_entry_count >= WP_MAX_ENTRIES) break;
+		if (wp_entry_count == wp_entry_cap) {
+			int cap = wp_entry_cap ? wp_entry_cap * 2 : 32;
+			if (cap > WP_MAX_ENTRIES) cap = WP_MAX_ENTRIES;
+			wp_entry_t *grown = realloc(wp_entries, (size_t)cap * sizeof(*wp_entries));
+			if (!grown) break;
+			wp_entries = grown;
+			wp_entry_cap = cap;
+		}
+		snprintf(wp_entries[wp_entry_count].name, sizeof(wp_entries[0].name), "%s", de->d_name);
+		wp_entries[wp_entry_count++].directory = is_dir;
+	}
+	closedir(d);
+	if (wp_entry_count > 1) {
+		qsort(wp_entries, (size_t)wp_entry_count, sizeof(*wp_entries), wp_entry_cmp);
+	}
+}
+
+static void wp_paint_default_mark(void) {
+	if (wp_default_mark) {
+		lv_obj_set_hidden(wp_default_mark, glassbg_current_path()[0] != '\0');
+	}
+}
+
+static void wp_rebuild_list(void) {
+	if (!wp_list) return;
+	lv_obj_clean(wp_list);
+	wp_more_row = NULL;
+	wp_read_dir();
+	wp_paint_default_mark();
+
+	if (wp_path_label) {
+		char disp[GLASSBG_PATH_MAX + 4];
+		snprintf(disp, sizeof(disp), "/%s", wp_cur_dir);
+		lv_label_set_text(wp_path_label, disp);
+	}
+	if (wp_empty_label) {
+		if (wp_entry_count > 0) {
+			lv_obj_set_hidden(wp_empty_label, true);
+		} else {
+			const char *root = glassbg_card_root();
+			lv_label_set_text(wp_empty_label, tr(root[0] ? "homescreen_wp_empty" : "glassbg_no_card"));
+			lv_obj_set_hidden(wp_empty_label, false);
+		}
+	}
+	wp_more_cb(NULL);
+}
+
+static bool wp_go_up(void) {
+	if (!wp_cur_dir[0]) return false;
+	char *slash = strrchr(wp_cur_dir, '/');
+	if (slash) *slash = '\0';
+	else wp_cur_dir[0] = '\0';
+	wp_rebuild_list();
+	return true;
+}
+
+static bool wp_can_go_up(void) {
+	return wp_cur_dir[0] != '\0';
+}
+
+static void wp_default_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active()) return;
+	glassbg_reset();
+	wp_paint_default_mark();
+	toast_success("glassbg_done");
+	switch_screen_return_to(appearance_screen);
+}
+
+static void wp_root_cb(lv_event_t *e) {
+	(void)e;
+	if (switcher_back_drag_active()) return;
+	wp_cur_dir[0] = '\0';
+	wp_rebuild_list();
+}
+
+static void wp_screen_loaded_cb(lv_event_t *e) {
+	(void)e;
+	const char *root = glassbg_card_root();
+	const char *cur = glassbg_current_path();
+	wp_cur_dir[0] = '\0';
+
+	if (cur[0] && root[0]) {
+		char tmp[GLASSBG_PATH_MAX];
+		snprintf(tmp, sizeof(tmp), "%s", cur);
+		char *slash = strrchr(tmp, '/');
+		if (slash) {
+			*slash = '\0';
+			char full[1024];
+			snprintf(full, sizeof(full), "%s/%s", root, tmp);
+			struct stat st;
+			if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) {
+				snprintf(wp_cur_dir, sizeof(wp_cur_dir), "%s", tmp);
+			}
+		}
+	}
+	if (!wp_cur_dir[0] && root[0]) {
+		char full[1024];
+		snprintf(full, sizeof(full), "%s/Wallpaper", root);
+		struct stat st;
+		if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) {
+			snprintf(wp_cur_dir, sizeof(wp_cur_dir), "Wallpaper");
+		}
+	}
+	wp_rebuild_list();
+}
+
+// ---------------------------------------------------------------------------
+// Screen builders
+// ---------------------------------------------------------------------------
+
+static lv_obj_t *crop_make_btn(lv_obj_t *parent, const char *text, lv_color_t bg, lv_event_cb_t cb, void *user) {
+	lv_obj_t *btn = lv_btn_create(parent);
+	lv_obj_remove_style_all(btn);
+	lv_obj_set_height(btn, 28);
+	lv_obj_set_style_bg_color(btn, bg, 0);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(btn, 7, 0);
+	lv_obj_set_style_pad_hor(btn, 8, 0);
+	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, user);
+
+	lv_obj_t *lbl = lv_label_create(btn);
+	lv_label_set_text(lbl, text);
+	lv_obj_set_style_text_font(lbl, &font_ui_14, 0);
+	lv_obj_set_style_text_color(lbl, lv_color_white(), 0);
+	lv_obj_center(lbl);
+	return btn;
+}
+
+static void build_crop_screen(gui_config_t *cfg) {
+	lv_obj_set_style_bg_color(glassbg_crop_screen, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(glassbg_crop_screen, LV_OPA_COVER, 0);
+	lv_obj_set_scrollable(glassbg_crop_screen, false);
+
+	crop_img = lv_image_create(glassbg_crop_screen);
+	lv_obj_set_pos(crop_img, 0, 0);
+	lv_obj_set_size(crop_img, cfg->screen_width, cfg->screen_height);
+	lv_obj_set_clickable(crop_img, true);
+	lv_obj_add_event_cb(crop_img, crop_drag_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(crop_img, crop_drag_cb, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(crop_img, crop_drag_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(crop_img, crop_drag_cb, LV_EVENT_PRESS_LOST, NULL);
+
+	for (int i = 1; i <= 2; i++) {
+		lv_obj_t *v = lv_obj_create(glassbg_crop_screen);
+		lv_obj_remove_style_all(v);
+		lv_obj_set_pos(v, (int32_t)(cfg->screen_width * (uint32_t)i / 3), 0);
+		lv_obj_set_size(v, 1, cfg->screen_height);
+		lv_obj_set_style_bg_color(v, lv_color_white(), 0);
+		lv_obj_set_style_bg_opa(v, LV_OPA_30, 0);
+		lv_obj_set_clickable(v, false);
+
+		lv_obj_t *h = lv_obj_create(glassbg_crop_screen);
+		lv_obj_remove_style_all(h);
+		lv_obj_set_pos(h, 0, (int32_t)(cfg->screen_height * (uint32_t)i / 3));
+		lv_obj_set_size(h, cfg->screen_width, 1);
+		lv_obj_set_style_bg_color(h, lv_color_white(), 0);
+		lv_obj_set_style_bg_opa(h, LV_OPA_30, 0);
+		lv_obj_set_clickable(h, false);
+	}
+
+	lv_obj_t *top_bar = lv_obj_create(glassbg_crop_screen);
+	lv_obj_remove_style_all(top_bar);
+	lv_obj_set_pos(top_bar, 0, cfg->top_bar_height);
+	lv_obj_set_size(top_bar, cfg->screen_width, 38);
+	lv_obj_set_style_bg_color(top_bar, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(top_bar, LV_OPA_60, 0);
+	lv_obj_set_style_pad_hor(top_bar, 6, 0);
+	lv_obj_set_flex_flow(top_bar, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(top_bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	crop_cancel_btn = crop_make_btn(top_bar, tr("cancel"), lv_color_make(55, 60, 75), crop_cancel_cb, NULL);
+
+	crop_hud_label = lv_label_create(top_bar);
+	lv_obj_set_style_text_font(crop_hud_label, &font_ui_14, 0);
+	lv_obj_set_style_text_color(crop_hud_label, lv_color_white(), 0);
+	lv_label_set_text(crop_hud_label, "100%");
+
+	crop_save_btn = crop_make_btn(top_bar, tr("homescreen_save"), theme()->accent, crop_save_cb, NULL);
+
+	lv_obj_t *bot_bar = lv_obj_create(glassbg_crop_screen);
+	lv_obj_remove_style_all(bot_bar);
+	lv_obj_set_size(bot_bar, cfg->screen_width, 76);
+	lv_obj_align(bot_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+	lv_obj_set_style_bg_color(bot_bar, lv_color_black(), 0);
+	lv_obj_set_style_bg_opa(bot_bar, LV_OPA_70, 0);
+	lv_obj_set_style_pad_all(bot_bar, 6, 0);
+	lv_obj_set_style_pad_row(bot_bar, 6, 0);
+	lv_obj_set_flex_flow(bot_bar, LV_FLEX_FLOW_COLUMN);
+
+	lv_obj_t *zrow = lv_obj_create(bot_bar);
+	lv_obj_remove_style_all(zrow);
+	lv_obj_set_width(zrow, lv_pct(100));
+	lv_obj_set_height(zrow, 28);
+	lv_obj_set_style_pad_column(zrow, 6, 0);
+	lv_obj_set_flex_flow(zrow, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(zrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	lv_obj_t *zminus = crop_make_btn(zrow, "-", lv_color_make(50, 56, 72), crop_zoom_step_cb, (void *)(intptr_t)-20);
+	lv_obj_set_width(zminus, 30);
+
+	crop_zoom_slider = lv_slider_create(zrow);
+	lv_slider_set_range(crop_zoom_slider, 100, 300);
+	lv_slider_set_value(crop_zoom_slider, 100, LV_ANIM_OFF);
+	lv_obj_set_flex_grow(crop_zoom_slider, 1);
+	lv_obj_set_height(crop_zoom_slider, 8);
+	lv_obj_set_style_bg_color(crop_zoom_slider, lv_color_make(80, 86, 104), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(crop_zoom_slider, theme()->accent, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(crop_zoom_slider, lv_color_white(), LV_PART_KNOB);
+	lv_obj_set_style_pad_all(crop_zoom_slider, 4, LV_PART_KNOB);
+	lv_obj_add_event_cb(crop_zoom_slider, crop_zoom_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
+	lv_obj_add_event_cb(crop_zoom_slider, crop_zoom_released_cb, LV_EVENT_RELEASED, NULL);
+
+	lv_obj_t *zplus = crop_make_btn(zrow, "+", lv_color_make(50, 56, 72), crop_zoom_step_cb, (void *)(intptr_t)20);
+	lv_obj_set_width(zplus, 30);
+
+	lv_obj_t *mrow = lv_obj_create(bot_bar);
+	lv_obj_remove_style_all(mrow);
+	lv_obj_set_width(mrow, lv_pct(100));
+	lv_obj_set_height(mrow, 28);
+	lv_obj_set_style_pad_column(mrow, 5, 0);
+	lv_obj_set_flex_flow(mrow, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(mrow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	crop_cover_btn = crop_make_btn(mrow, tr("homescreen_fit_cover"), theme()->accent, crop_fit_cb, (void *)(intptr_t)GLASSBG_FIT_COVER);
+	lv_obj_set_flex_grow(crop_cover_btn, 1);
+	crop_contain_btn = crop_make_btn(mrow, tr("homescreen_fit_contain"), lv_color_make(40, 44, 60), crop_fit_cb, (void *)(intptr_t)GLASSBG_FIT_CONTAIN);
+	lv_obj_set_flex_grow(crop_contain_btn, 1);
+	crop_reset_btn = crop_make_btn(mrow, tr("reset"), lv_color_make(40, 44, 60), crop_reset_cb, NULL);
+	lv_obj_set_flex_grow(crop_reset_btn, 1);
 }
 
 void glassbgpage_init(gui_config_t *cfg) {
 	panel_w = (int)cfg->screen_width;
 	panel_h = (int)cfg->screen_height;
 
-	// No glassbg_set_root() here: gui_init hands the card root over before the
-	// glass backdrop is built, so the chosen picture is decoded behind the boot
-	// frame and is already painting by the first one. Setting the root again
-	// would queue a second read and stall the interface just after start.
-
 	lv_obj_t *container = settingsrow_page(glassbgpage_screen, cfg, "glassbg_title");
 
-	empty_note = lv_label_create(container);
-	lv_label_set_long_mode(empty_note, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(empty_note, lv_pct(100));
-	lv_obj_add_style(empty_note, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(empty_note, &font_ui_22, 0);
+	lv_obj_t *def_row = settingsrow_action(container, "glassbg_default", wp_default_cb, NULL);
+	wp_default_mark = lv_image_create(def_row);
+	lv_image_set_src(wp_default_mark, &icon_check);
+	lv_obj_set_style_image_recolor(wp_default_mark, CHECK_GREEN, 0);
+	lv_obj_set_style_image_recolor_opa(wp_default_mark, LV_OPA_COVER, 0);
+	lv_obj_align(wp_default_mark, LV_ALIGN_RIGHT_MID, 0, 0);
+	lv_obj_set_hidden(wp_default_mark, true);
 
-	list = lv_obj_create(container);
-	lv_obj_set_width(list, lv_pct(100));
-	lv_obj_set_height(list, LV_SIZE_CONTENT);
-	lv_obj_set_style_bg_opa(list, 0, 0);
-	lv_obj_set_style_border_width(list, 0, 0);
-	lv_obj_set_style_pad_all(list, 0, 0);
-	lv_obj_set_style_pad_row(list, bp_is_tempotec_v1() ? 6 : 12, 0);
-	lv_obj_set_scrollable(list, false);
-	lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	settingsrow_action(container, "homescreen_wp_browse_card", wp_root_cb, NULL);
 
-	rebuild();
+	wp_path_label = lv_label_create(container);
+	lv_obj_set_width(wp_path_label, lv_pct(100));
+	lv_label_set_long_mode(wp_path_label, LV_LABEL_LONG_DOT);
+	lv_obj_add_style(wp_path_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(wp_path_label, &font_ui_14, 0);
+	lv_label_set_text(wp_path_label, "/");
 
-	lv_obj_add_event_cb(glassbgpage_screen, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
-	theme_register_refresh(paint_checks);
+	wp_empty_label = lv_label_create(container);
+	lv_obj_set_width(wp_empty_label, lv_pct(100));
+	lv_label_set_long_mode(wp_empty_label, LV_LABEL_LONG_WRAP);
+	lv_obj_add_style(wp_empty_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(wp_empty_label, &font_ui_14, 0);
+	lv_obj_set_hidden(wp_empty_label, true);
+
+	wp_list = lv_obj_create(container);
+	lv_obj_set_width(wp_list, lv_pct(100));
+	lv_obj_set_height(wp_list, LV_SIZE_CONTENT);
+	lv_obj_set_style_bg_opa(wp_list, 0, 0);
+	lv_obj_set_style_border_width(wp_list, 0, 0);
+	lv_obj_set_style_pad_all(wp_list, 0, 0);
+	lv_obj_set_style_pad_row(wp_list, bp_is_tempotec_v1() ? 6 : 12, 0);
+	lv_obj_set_scrollable(wp_list, false);
+	lv_obj_set_flex_flow(wp_list, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(wp_list, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+	build_crop_screen(cfg);
+
+	lv_obj_add_event_cb(glassbgpage_screen, wp_screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	switcher_set_back_guard(glassbgpage_screen, wp_go_up);
+	switcher_set_back_guard_peek(glassbgpage_screen, wp_can_go_up);
+	theme_register_refresh(wp_paint_default_mark);
 }

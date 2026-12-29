@@ -5,13 +5,17 @@
 
 #include "lvgl/lvgl.h"
 
-// Settings > Appearance > Background (Liquid Glass only): the list of pictures
-// in the card's Wallpaper folder, and a way back to the supplied art. Picking
-// one decodes it, fits it to the panel and makes it the background every glass
-// surface shows. See glassbg.h for where the choice is kept.
+// Settings > Appearance > Background & Crop/Resize: full microSD image picker
+// and interactive 240x320 Crop & Resize editor for the unified wallpaper
+// shared by Liquid Glass and the Home screen. See glassbg.h.
 
 extern lv_obj_t *glassbgpage_screen;
+extern lv_obj_t *glassbg_crop_screen;
 
 void glassbgpage_init(gui_config_t *cfg);
+
+// Open the interactive Crop & Resize editor on the currently active wallpaper
+// (custom photo or default art), returning to `return_screen` on Save/Cancel.
+void glassbgpage_open_crop(lv_obj_t *return_screen);
 
 #endif /* GLASSBGPAGE_H */
