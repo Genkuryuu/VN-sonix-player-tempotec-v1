@@ -58,20 +58,9 @@ Bên cạnh toàn bộ tính năng có sẵn của [mr-f0xx/sonix-player-tempote
 - ⌨️ **Bàn phím gõ tiếng Việt Unicode (kiểu gõ Telex):**
   - Tích hợp sẵn bố cục bàn phím **`Tiếng Việt`** cùng bộ gõ **Telex chuẩn Unicode dựng sẵn (NFC)** viết bằng C thuần, tối ưu cho màn hình cảm ứng 240×320: hỗ trợ đầy đủ nguyên âm (`aa → â`, `aw → ă`, `ee → ê`, `oo → ô`, `ow → ơ`, `uw → ư`, `dd → đ`), 5 dấu thanh (`s/f/r/x/j`), xóa dấu (`z`), giữ chữ hoa/thường và tự động tắt bộ gõ khi nhập mật khẩu.
 - 📱 **Màn hình chính kiểu điện thoại (Home Screen) điều khiển bằng cử chỉ:**
-  - Giao diện màn hình chính với hình nền toàn màn hình, **Widget đồng hồ kính mờ phân tầng (50% trong suốt, viền trắng 1px & đường kẻ ngăn)** hiển thị đầy đủ **thứ, ngày, tháng, năm** (ví dụ `Thứ Ba, 29/12/2026`), cùng thanh phát nhạc thu nhỏ có hiệu ứng chữ chạy (tùy chọn), hoàn toàn **không có nút bấm thừa**.
-  - **Cử chỉ mượt mà bám theo ngón tay:** Vuốt lên hoặc vuốt sang trái từ Màn hình chính để vào Menu chính (hiệu ứng trượt đúng theo hướng vuốt); vuốt sang phải từ Menu chính để quay về Màn hình chính.
-  - Mục **Cài đặt → Màn hình chính** gồm 4 tùy chọn trực quan: **Bật màn hình chính**, **Widget đồng hồ** (bật/tắt khung đồng hồ để khoe trọn ảnh nền khi cần), **Kiểu đồng hồ** (**Kiểu A** chữ trắng đậm kèm đổ bóng nhẹ trong thẻ kính phân tầng, **Kiểu B** 2 dòng giờ/phút phối màu + ngày tháng năm màu trắng, **Kiểu C** mặt đồng hồ kim màu trắng trên nền kính mờ + thẻ kính giờ/ngày/năm) và **Thanh Đang phát**. Màn hình chính tự động dùng chung hình nền đã thiết lập tại **Cài đặt → Hiển thị**.
-- 🫧 **Giao diện Liquid Glass làm mặc định, hệ thống hình nền hợp nhất & tối ưu hiển thị 240×320:**
-  - Đặt **Liquid Glass** làm giao diện mặc định ngay sau khi cài mới firmware (vẫn hỗ trợ chuyển đổi sang các giao diện khác trong phần Hiển thị).
-  - **Tăng độ đục lớp kính khói thêm 15%** giúp chữ và biểu tượng nổi bật, dễ đọc hơn trên mọi nền ảnh mà vẫn giữ hiệu ứng kính mờ hiện đại.
-  - **Hệ thống Hình nền & Cắt ảnh hợp nhất tại Cài đặt → Hiển thị:**
-    - Duyệt toàn bộ thư mục trên thẻ microSD để chọn ảnh JPG/PNG bất kỳ làm hình nền.
-    - Trình **Cắt ảnh (Crop & Resize)** trực tiếp trên máy: kéo di chuyển khung ảnh, phóng to 100%–300%, chuyển chế độ *Lấp đầy* / *Vừa khung* kèm lưới căn bố cục 3×3 trước khi lưu.
-    - Đồng bộ xuyên suốt giữa **Liquid Glass** (Menu chính, các trang Cài đặt...) và **Màn hình chính** (kể cả sau khi khởi động lại).
-    - **Tự động phối hợp với "Ảnh bìa làm mờ":** Khi bật *Ảnh bìa làm mờ* và đang phát nhạc, nền tự động chuyển sang ảnh bìa album làm mờ; khi tạm dừng hoặc dừng phát nhạc, hình nền người dùng chọn sẽ tự động quay trở lại mà không xung đột.
-  - Tinh gọn tiêu đề Menu chính ở giao diện Liquid Glass thành **`TempoTec V1`**, bỏ dòng slogan phía dưới và tự động xuống 2 dòng cho ô **`Nhạc trực tuyến`** để các ô chức năng thoáng, cân đối, không bị cắt chữ.
-  - **Hiệu ứng chữ chạy mượt mà (`scrolltext`)** được bổ sung cho dòng trạng thái Wi-Fi, danh sách mạng Wi-Fi (SSID), thanh Đang phát ở Menu chính & Màn hình chính, tên tệp Hình nền và trang Giới thiệu; đồng thời tự thu nhỏ phông cho các tiêu đề hẹp (`Âm nhạc`, `Két bảo mật`).
-  - Khắc phục hiện tượng nháy đen nền khi vuốt quay lại giữa các màn hình, **tự động tắt độ trong suốt cho game Thú cưng âm nhạc**, dùng hộp thoại nền tối rõ chữ cho các game **`Snake / 2048 / Dino`** và bảo vệ bàn phím số **`Két bảo mật`** không bị sai ký tự khi chuyển đổi ngôn ngữ.
+  - Giao diện màn hình chính với hình nền toàn màn hình
+  - **Cử chỉ mượt mà bám theo ngón tay
+- 🫧 **Giao diện Liquid Glass
 - 🎵 **Cải thiện giao diện lời bài hát (Lyrics):**
   - Bật sẵn mô-đun **Lời bài hát** mặc định và khắc phục dứt điểm lỗi vuốt sang giao diện lời bài hát bị trượt bật lại rồi tự hiện lại sau 1 giây.
 - ℹ️ **Thông tin phiên bản rõ ràng:**
@@ -84,18 +73,6 @@ Bên cạnh toàn bộ tính năng có sẵn của [mr-f0xx/sonix-player-tempote
 ## Thiết bị hỗ trợ
 
 Firmware chỉ dành riêng cho **TempoTec Variations V1**:
-
-| Thành phần | Thông số kỹ thuật |
-|---|---|
-| **Vi xử lý (SoC)** | Ingenic X1600 (nhân MIPS32r2, o32 ABI, tương thích glibc 2.22) |
-| **Màn hình** | TFT QVGA 2.0 inch, độ phân giải **240×320** dọc |
-| **Chip DAC** | Kép Dual Cirrus Logic CS43131 |
-| **Cổng âm thanh** | 3.5 mm Single-Ended + 4.4 mm Balanced |
-| **Lưu trữ** | 1 khe thẻ nhớ MicroSD (exFAT / FAT32) |
-| **Điều khiển** | Cụm phím cứng cạnh bên (Nguồn, Vol+, Vol-, Play/Pause, Next/Prev) + cảm ứng điện dung |
-| **Kết nối không dây** | Wi-Fi 2.4 GHz (802.11 b/g/n) & Bluetooth hai chiều |
-| **Cổng USB** | USB Type-C (USB DAC hai chiều & xuất âm thanh USB Audio Out) |
-| **Định dạng firmware** | Tệp `v1.upt` kèm mã kiểm tra `v1_md5.txt` |
 
 Giao diện được xây dựng trên nền **LVGL 9.6** tối ưu riêng cho màn hình nhỏ của V1. Gói cập nhật đóng gói đè lên phần giao diện của firmware gốc TempoTec, **không** thay thế nhân Linux hay hệ điều hành lõi.
 
