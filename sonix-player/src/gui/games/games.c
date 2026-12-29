@@ -594,15 +594,41 @@ static void unloaded_cb(lv_event_t *e) {
 	topbar_set_hidden(false);
 }
 
+static void style_overlay(game_frame_t *g) {
+	if (!g || !g->overlay) {
+		return;
+	}
+	bool glass = theme_is_liquid_glass();
+	lv_color_t card_bg = glass ? theme()->panel : theme()->surface;
+	lv_color_t sec_bg = glass ? lv_color_make(46, 48, 58) : theme()->surface;
+	lv_obj_set_style_bg_color(g->overlay, card_bg, 0);
+	lv_obj_set_style_bg_grad_dir(g->overlay, LV_GRAD_DIR_NONE, 0);
+	lv_obj_set_style_bg_opa(g->overlay, LV_OPA_COVER, 0);
+	lv_obj_set_style_outline_width(g->overlay, 0, 0);
+	lv_obj_set_style_border_width(g->overlay, glass ? 1 : 0, 0);
+	lv_obj_set_style_border_color(g->overlay, lv_color_make(76, 80, 96), 0);
+	lv_obj_set_style_border_opa(g->overlay, LV_OPA_COVER, 0);
+	lv_obj_set_style_text_color(g->overlay_title, theme()->text_primary, 0);
+	lv_obj_set_style_text_color(g->overlay_body, theme()->text_secondary, 0);
+	if (g->overlay_secondary) {
+		lv_obj_set_style_bg_color(g->overlay_secondary, sec_bg, 0);
+		lv_obj_set_style_bg_grad_dir(g->overlay_secondary, LV_GRAD_DIR_NONE, 0);
+		lv_obj_set_style_bg_opa(g->overlay_secondary, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(g->overlay_secondary, glass ? 1 : 0, 0);
+		lv_obj_set_style_border_color(g->overlay_secondary, lv_color_make(90, 94, 112), 0);
+		lv_obj_set_style_border_opa(g->overlay_secondary, LV_OPA_COVER, 0);
+		lv_obj_t *lbl = lv_obj_get_child(g->overlay_secondary, 0);
+		if (lbl) {
+			lv_obj_set_style_text_color(lbl, theme()->text_primary, 0);
+		}
+	}
+}
+
 static void refresh_chrome(game_frame_t *g) {
 	lv_obj_set_style_bg_color(g->screen, theme()->screen_bg, 0);
 	lv_obj_set_style_text_color(g->title_label, theme()->text_primary, 0);
 	lv_obj_set_style_text_color(g->hint, theme()->text_secondary, 0);
-	if (g->overlay) {
-		lv_obj_set_style_bg_color(g->overlay, theme()->surface, 0);
-		lv_obj_set_style_text_color(g->overlay_title, theme()->text_primary, 0);
-		lv_obj_set_style_text_color(g->overlay_body, theme()->text_secondary, 0);
-	}
+	style_overlay(g);
 	refresh_stat_colours(g);
 }
 
