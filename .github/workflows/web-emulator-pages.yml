@@ -205,95 +205,6 @@ jobs:
           npm ci --prefix tools/v1-emulator/tests --ignore-scripts
           npm test --prefix tools/v1-emulator/tests
 
-      # Refresh the same-origin release snapshot used by the landing page.
-      # This keeps the release strip working if api.github.com is rate-limited
-      # or blocked in a visitor's browser; app.js still tries the live API.
-      #
-      # Never downgrade: a main run that started before a release was published
-      # would otherwise write the older tag over a newer committed snapshot and
-      # republish it. A newer or matching tag replaces the file; older tags are
-      # rejected, while matching tags refresh the dated download counts.
-      - name: Refresh latest release snapshot
-        env:
-          GH_TOKEN: ${{ github.token }}
-          # A tag-triggered run fires the instant the tag is pushed, which can
-          # be a moment before the release (or its assets) exists. Wait it out.
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: |
-          set -euo pipefail
-          if [ -n "$RELEASE_TAG" ]; then
-            for attempt in $(seq 1 12); do
-              published="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" \
-                --jq '[.assets[].name] | index("v1.upt") != null' 2>/dev/null || true)"
-              if [ "$published" = "true" ]; then
-                echo "Release $RELEASE_TAG is published with its v1.upt asset."
-                break
-              fi
-              echo "Waiting for release $RELEASE_TAG and its v1.upt asset (attempt $attempt/12)…"
-              sleep 10
-            done
-          fi
-          if gh api "repos/${GITHUB_REPOSITORY}/releases/latest" \
-              --jq '{tag_name, published_at, html_url, body, assets: [.assets[] | {name, browser_download_url, download_count}]}' \
-              > "$RUNNER_TEMP/release.json"; then
-            node -e 'const fs = require("fs"); const file = process.argv[1]; const data = JSON.parse(fs.readFileSync(file)); data.count_as_of = new Date().toISOString(); fs.writeFileSync(file, JSON.stringify(data) + "\n");' "$RUNNER_TEMP/release.json"
-            newest="$(node -p "require('$RUNNER_TEMP/release.json').tag_name")"
-            current="$(node -p "require('./assets/release.json').tag_name")"
-            # 1 = newer, 0 = same, -1 = older. Compare numerically so 1.7.10
-            # sorts above 1.7.9, which string comparison gets wrong.
-            relation="$(node -e '
-              const parse = (v) => String(v).replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
-              const a = parse(process.argv[1]);
-              const b = parse(process.argv[2]);
-              for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-                if ((a[i] || 0) !== (b[i] || 0)) {
-                  process.stdout.write((a[i] || 0) > (b[i] || 0) ? "1" : "-1");
-                  process.exit(0);
-                }
-              }
-              process.stdout.write("0");
-            ' "$newest" "$current")"
-            case "$relation" in
-              1)
-                mv "$RUNNER_TEMP/release.json" assets/release.json
-                echo "Release snapshot: $current -> $newest"
-                ;;
-              0)
-                mv "$RUNNER_TEMP/release.json" assets/release.json
-                echo "Refreshed release snapshot and download counts for $newest."
-                ;;
-              *)
-                echo "Release snapshot kept at $current: GitHub reported $newest, which is older. Refusing to publish a downgrade."
-                ;;
-            esac
-          else
-            echo "Using committed release snapshot ($(node -p "require('./assets/release.json').tag_name"))."
-          fi
-
-      # Keep a dated fallback for visitors whose browser cannot reach GitHub's
-      # unauthenticated API. Live counts still take precedence in the browser.
-      - name: Refresh firmware download count snapshot
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              --jq '.[] | select(.draft == false) | .assets[] | select(.name | ascii_downcase | endswith(".upt")) | .download_count' \
-              > "$RUNNER_TEMP/firmware-counts.txt" && \
-              node -e '
-                const fs = require("fs");
-                const raw = fs.readFileSync(process.argv[1], "utf8").trim();
-                const lines = raw ? raw.split(/\s+/) : [];
-                if (!lines.length || lines.some(x => !/^\d+$/.test(x))) process.exit(1);
-                const count = lines.reduce((sum, x) => sum + Number(x), 0);
-                if (!Number.isSafeInteger(count)) process.exit(1);
-                fs.writeFileSync(process.argv[2], JSON.stringify({count, asOf: new Date().toISOString()}) + "\n");
-              ' "$RUNNER_TEMP/firmware-counts.txt" "$RUNNER_TEMP/download-count.json"; then
-            mv "$RUNNER_TEMP/download-count.json" assets/download-count.json
-          else
-            echo "::warning::Could not refresh firmware download counts; keeping the dated snapshot."
-          fi
-
       # The github-pages environment admits main only, so a tag can build but
       # never publish. Rather than let that run fail at the deploy step and
       # leave the page advertising the previous version (which is what happened
@@ -321,19 +232,24 @@ jobs:
             echo "This run's \`.sonix-web.zip\` bundle was still built from \`${GITHUB_REF_NAME}\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Keep the existing emulator tests against the original staged layout,
-      # then publish it as a standalone subsite beside the landing page.
-      - name: Assemble showcase and emulator Pages site
+      # Publish ONLY the Live Emulator directly at the GitHub Pages root,
+      # with a lightweight /emulator/ redirect for old links and bookmarks.
+      - name: Finalize emulator-only GitHub Pages site
         run: |
           set -euo pipefail
-          mv tools/v1-emulator/dist/pages tools/v1-emulator/dist/emulator-stage
-          mkdir -p tools/v1-emulator/dist/pages/screenshots/ember
-          mkdir -p tools/v1-emulator/dist/pages/screenshots/tokyonight
-          mv tools/v1-emulator/dist/emulator-stage tools/v1-emulator/dist/pages/emulator
-          cp index.html coi-serviceworker.js tools/v1-emulator/dist/pages/
-          cp -R assets tools/v1-emulator/dist/pages/assets
-          cp screenshots/ember/*.png tools/v1-emulator/dist/pages/screenshots/ember/
-          cp screenshots/tokyonight/*.png tools/v1-emulator/dist/pages/screenshots/tokyonight/
+          mkdir -p tools/v1-emulator/dist/pages/emulator
+          cat > tools/v1-emulator/dist/pages/emulator/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="vi">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=../">
+            <title>TempoTec Variations V1 — Live Emulator</title>
+            <script>location.replace("../" + location.search + location.hash);</script>
+          </head>
+          <body></body>
+          </html>
+          EOF
           touch tools/v1-emulator/dist/pages/.nojekyll
 
       - name: Upload downloadable .sonix-web.zip artifact
@@ -350,7 +266,7 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.web_artifact.outputs.artifact-url }}
           REVISION: ${{ steps.source.outputs.short_sha }}
-          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/emulator/
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
           echo "[Download the web build for $REVISION]($ARTIFACT_URL), then drop the downloaded ZIP into **Firmware Builds** in the [V1 emulator]($SITE_URL). No extraction or device update needed." >> "$GITHUB_STEP_SUMMARY"
 
@@ -394,7 +310,7 @@ jobs:
         run: |
           {
             echo "### Live TempoTec V1 Browser Emulator"
-            echo "Open directly in your browser (zero install): ${{ steps.deployment.outputs.page_url }}emulator/"
+            echo "Open directly in your browser (zero install): ${{ steps.deployment.outputs.page_url }}"
             echo ""
             echo "Latest bundle included: \`${{ needs.build-wasm.outputs.bundle_name }}\`"
           } >> "$GITHUB_STEP_SUMMARY"

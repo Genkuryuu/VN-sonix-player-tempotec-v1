@@ -8,7 +8,7 @@
 <h3 align="center">
   <a href="#cai-dat-va-khoi-phuc-firmware">Hướng dẫn cài đặt</a> ·
   <a href="#diem-moi-tren-vn-sonix-tempotec-v1">Điểm mới bản GenRyuu</a> ·
-  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/emulator/">Dùng thử trên Web Emulator</a>
+  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/">Dùng thử trên Web Emulator</a>
 </h3>
 
 <p align="center">
@@ -18,7 +18,7 @@
   <br>
   <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/stargazers"><img src="https://img.shields.io/github/stars/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=stars&amp;labelColor=302d41&amp;color=c6a0f6" alt="GitHub stars"></a>
   <a href="https://github.com/Genkuryuu/VN-sonix-player-tempotec-v1/issues"><img src="https://img.shields.io/github/issues/Genkuryuu/VN-sonix-player-tempotec-v1?style=for-the-badge&amp;logo=github&amp;logoColor=d9e0ee&amp;label=b%C3%A1o%20l%E1%BB%97i&amp;labelColor=302d41&amp;color=f4dbd6" alt="Báo lỗi"></a>
-  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/emulator/"><img src="https://img.shields.io/badge/web%20emulator-tr%E1%BA%A3i%20nghi%E1%BB%87m%20ngay-91d7e3?style=for-the-badge&amp;logo=githubpages&amp;logoColor=d9e0ee&amp;labelColor=302d41" alt="Trình giả lập TempoTec V1"></a>
+  <a href="https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/"><img src="https://img.shields.io/badge/web%20emulator-tr%E1%BA%A3i%20nghi%E1%BB%87m%20ngay-91d7e3?style=for-the-badge&amp;logo=githubpages&amp;logoColor=d9e0ee&amp;labelColor=302d41" alt="Trình giả lập TempoTec V1"></a>
 </p>
 
 ---
@@ -29,7 +29,7 @@
 
 Từ nền tảng vốn đã cực kỳ mạnh mẽ của `mr-f0xx`, **VN-sonix-tempotec-v1** tiếp tục tùy biến sâu về trải nghiệm người dùng Việt Nam, giao diện **Liquid Glass** mặc định hiện đại, **Màn hình chính kiểu điện thoại** điều khiển hoàn toàn bằng cử chỉ, bộ gõ tiếng Việt **Unicode Telex** tích hợp sẵn và hàng loạt tinh chỉnh thẩm mỹ cho màn hình 2.0 inch 240×320 của TempoTec V1.
 
-> 🖥️ **Dùng thử trực tiếp không cần cài vào máy:** Mở **[Trình giả lập TempoTec V1 trên trình duyệt (Web Emulator)](https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/emulator/)** (hỗ trợ cả PC và điện thoại). Trình giả lập luôn tự động cập nhật theo bản build mới nhất của nhánh `main`, đồng thời giữ lại tab **Live USB** giúp chỉnh sửa PEQ, Tape Deck, playlist M3U và tải nhật ký lỗi khi kết nối máy thật qua WebUSB.
+> 🖥️ **Dùng thử trực tiếp không cần cài vào máy:** Mở **[Trình giả lập TempoTec V1 trên trình duyệt (Web Emulator)](https://genkuryuu.github.io/VN-sonix-player-tempotec-v1/)** (hỗ trợ cả PC và điện thoại). Trình giả lập luôn tự động cập nhật theo bản build mới nhất của nhánh `main`, đồng thời giữ lại tab **Live USB** giúp chỉnh sửa PEQ, Tape Deck, playlist M3U và tải nhật ký lỗi khi kết nối máy thật qua WebUSB.
 
 ---
 
