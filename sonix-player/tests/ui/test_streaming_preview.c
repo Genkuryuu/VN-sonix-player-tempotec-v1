@@ -115,7 +115,7 @@ static void check_pages(theme_kind_t theme) {
 	assert(!find_label(streaming_screen, "YouTube Music"));
 	lv_obj_t *menu = lv_obj_get_parent(button("Network folders"));
 	assert(lv_obj_get_style_flex_flow(menu, LV_PART_MAIN) ==
-		   (theme == THEME_KIND_DARK ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN));
+		   (theme == THEME_KIND_DARK || theme_original_layout() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_COLUMN));
 	tap("Network folders");
 	assert(lv_screen_active() == networkmusic_screen);
 	const char *profiles[] = {"WebDAV", "FTP"};
