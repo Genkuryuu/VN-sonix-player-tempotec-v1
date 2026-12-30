@@ -11,6 +11,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/glassicons.h"
 #include "src/gui/shell/icons.h"
+#include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
@@ -542,8 +543,8 @@ void gridpage_set_tile_label_lines(lv_obj_t *grid, int index, int lines) {
 		lv_obj_set_style_max_height(label, lv_font_get_line_height(font) * lines, 0);
 	} else {
 		lv_obj_remove_local_style_prop(label, LV_STYLE_MAX_HEIGHT, 0);
-		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 		lv_obj_set_height(label, lv_font_get_line_height(font));
+		scrolltext_apply(label);
 	}
 	lv_obj_update_layout(tile);
 	if (tile_has_icon_halo(tile)) {
@@ -663,9 +664,9 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 	lv_obj_set_width(label, lv_pct(100));
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
 	if (compact) {
-		lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
 		lv_obj_set_style_text_line_space(label, 0, 0);
 		lv_obj_set_height(label, lv_font_get_line_height(label_font));
+		scrolltext_apply(label);
 	}
 
 	if (entry->target) {

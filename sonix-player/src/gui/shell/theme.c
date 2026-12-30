@@ -1217,7 +1217,7 @@ void theme_set_custom_tokyo_layout(bool on) {
 }
 
 bool theme_original_layout(void) {
-	return config_get_bool("ui", "original_layout", false);
+	return config_get_bool("ui", "original_layout", true);
 }
 
 void theme_set_original_layout(bool on) {
