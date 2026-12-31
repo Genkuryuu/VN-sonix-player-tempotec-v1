@@ -18,6 +18,7 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/topbar.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -148,6 +149,7 @@ static lv_point_t hs_lock_start;
 static int hs_lock_drag_mode = HS_DRAG_NONE;
 static bool hs_lock_anim_running;
 static bool hs_lock_dismissing;
+static bool hs_lock_topbar_was_hidden;
 
 static bool hs_lock_is_visible(void) {
 	return hs_lock_overlay && !lv_obj_is_hidden(hs_lock_overlay);
@@ -454,6 +456,14 @@ static void hs_sync_display_mode(bool active, bool screen_on) {
 		if (hs_cue) {
 			lv_obj_set_hidden(hs_cue, use_viz && screensaver_get_visualizer_fullscreen());
 		}
+		if (hs_lock_is_visible()) {
+			if (use_viz && screensaver_get_visualizer_fullscreen()) {
+				lv_obj_move_foreground(hs_lock_overlay);
+			} else {
+				topbar_set_hidden(false);
+				topbar_bring_to_front();
+			}
+		}
 	} else {
 		if (hs_media_active) {
 			screensaver_host_deactivate();
@@ -466,6 +476,10 @@ static void hs_sync_display_mode(bool active, bool screen_on) {
 		hs_apply_clock_visibility();
 		hs_update_clock(false);
 		hs_update_now_playing();
+		if (hs_lock_is_visible()) {
+			topbar_set_hidden(false);
+			topbar_bring_to_front();
+		}
 	}
 }
 
@@ -760,6 +774,10 @@ static void hs_lock_finish_dismiss(void) {
 	hs_lock_dismissing = false;
 	lv_obj_set_hidden(hs_lock_overlay, true);
 	lv_obj_set_pos(hs_lock_overlay, 0, 0);
+	if (hs_lock_topbar_was_hidden) {
+		topbar_set_hidden(true);
+		hs_lock_topbar_was_hidden = false;
+	}
 	if (hs_content && lv_obj_get_parent(hs_content) != homescreen_screen) {
 		lv_obj_set_parent(hs_content, homescreen_screen);
 	}
@@ -917,6 +935,9 @@ bool homescreen_wake_prepare(void) {
 	}
 
 	// Raise unified Home Screen lock overlay over whatever task was active.
+	if (!hs_lock_is_visible()) {
+		hs_lock_topbar_was_hidden = topbar_is_hidden();
+	}
 	if (lv_obj_get_parent(hs_content) != hs_lock_overlay) {
 		lv_obj_set_parent(hs_content, hs_lock_overlay);
 	}
